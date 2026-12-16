@@ -5395,7 +5395,7 @@ const QR_LOOKS = [
     border: ["pine", "maple", "ginkgo", "iris", "spiderlily", "dunegrass", "rock", "lantern", "hut"] }
 ];
 const qrScale = w => [8, 4, 2, 1].find(f => w * f <= 4096);  // 4096 px is as big as a phone's canvas goes
-/* The picture, one pixel to a sprite pixel: ponds and meadow in the pattern of the code, the world's cat in a dark clearing in the middle, a planted border */
+/* The picture, one pixel to a sprite pixel: ponds and meadow in the pattern of the code, the world's own cat in a plain square of ground in the middle, a planted border */
 function qrPixels(bytes, look) {
   const d = STARTERS[look.world], hex = Object.fromEntries(d.palette.map(p => [p.key, p.hex]));
   const rgb = k => { const v = parseInt(hex[k].slice(1, 7), 16); return [v >> 16, (v >> 8) & 255, v & 255]; };
@@ -5426,8 +5426,8 @@ function qrPixels(bytes, look) {
     for (let y = a; y < a + p; y++) for (let x = a; x < a + p; x++) { const c = m.own[y][x]; if (c >= 0 && !hit.has(c)) { hit.add(c); lost[m.blk[c]] = (lost[m.blk[c]] || 0) + 1; } }
     return Math.max(0, ...Object.values(lost));
   };
-  let k = 1; while (spoils(k + 4) <= m.fix / 2) k += 2;  // the cat covers k by k modules, on ground one module wider all round: no block loses over half of what it can repair
-  const o = Q + (n - k) / 2, flat = Array(64).fill(ground), deep = Array(64).fill(pond(look.dark[0])[0]), data = new Uint8ClampedArray(w * w * 4);
+  let k = 1; while (k + 4 <= n && spoils(k + 4) <= m.fix / 2) k += 2;  // the cat is k modules wide, in a plain square one module wider all round: no block loses over half of what it can repair
+  const o = Q + (n - k) / 2, flat = Array(64).fill(ground), ink = pond(look.dark[0])[0], data = new Uint8ClampedArray(w * w * 4);
   const hash = (x, y) => { const h = Math.imul(x + 99, 2654435761) ^ Math.imul(y + 99, 40503); return (h ^ (h >>> 15)) >>> 0; };
   const pick = (list, h) => list[h % list.length];
   const tileAt = (mx, my) => {  // the 64 colours of one module
@@ -5436,18 +5436,22 @@ function qrPixels(bytes, look) {
       const dark = m[cy][cx], id = pick(dark ? look.dark : look.light, h >>> 3), key = `${dark}${id}`;
       return tiles[key] || (tiles[key] = dark ? pond(id) : meadow(id));
     }
-    if (mx >= o - 1 && mx <= o + k && my >= o - 1 && my <= o + k) return deep;  // the cat's clearing: wrong data anyway, so any colour does
-    if (mx >= Q - 4 && mx < n + Q + 4 && my >= Q - 4 && my < n + Q + 4) return flat;  // the quiet zone stays plain
+    if (mx >= Q - 4 && mx < n + Q + 4 && my >= Q - 4 && my < n + Q + 4) return flat;  // the quiet zone and the cat's square stay plain: nothing of the code in them
     return wild(h % 3 ? pick(look.border, h >>> 3) : null);
   };
   const grid = Array.from({ length: S * S }, (_, i) => tileAt(i % S, (i / S) | 0));
-  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+  const catAt = (x, y) => {  // the cat's colour at a pixel, if the cat is there
     const cx = Math.floor((x - o * T) / k), cy = Math.floor((y - o * T) / k);
-    const c = (cx >= 0 && cx < T && cy >= 0 && cy < T && cat[cy * T + cx]) || grid[((y / T) | 0) * S + ((x / T) | 0)][(y % T) * T + (x % T)];
+    return cx >= 0 && cx < T && cy >= 0 && cy < T ? cat[cy * T + cx] : null;
+  };
+  const edge = (x, y) => { for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && catAt(x + dx, y + dy)) return true; return false; };
+  for (let y = 0; y < w; y++) for (let x = 0; x < w; x++) {
+    const near = x >= o * T - 1 && x <= (o + k) * T && y >= o * T - 1 && y <= (o + k) * T;
+    const c = catAt(x, y) || (near && edge(x, y) && ink) || grid[((y / T) | 0) * S + ((x / T) | 0)][(y % T) * T + (x % T)];
     const j = (y * w + x) * 4;
     data[j] = c[0]; data[j + 1] = c[1]; data[j + 2] = c[2]; data[j + 3] = 255;
   }
-  return { w, data };
+  return { w, data, cat: k };
 }
 /* ----- the QR sheet ----- */
 let qrLook = QR_LOOKS.length - 1, qrCanvas = null;
