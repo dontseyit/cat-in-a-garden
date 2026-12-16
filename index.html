@@ -737,6 +737,8 @@ details.psec:not([open]) { gap: 0; }
 .sharepick button[aria-selected="true"] { background: var(--text); color: var(--on-accent); }
 .shareview { display: flex; justify-content: center; background: #0e0e12; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .shareview img { width: auto; max-width: 100%; max-height: min(52vh, 460px); border-radius: 6px; }
+.shareview.two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.shareview.two img { width: 100%; max-height: none; }
 .visitbar { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
 .visitbar[hidden] { display: none; }
 .visitwho { margin: 0; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
@@ -753,7 +755,7 @@ body[data-visit] #tabMap, body[data-visit] #tabSprite, body[data-visit] .narrow-
   .visitbar .btn { flex: 1 1 40%; justify-content: center; }
 }
 #shareNote, #qrNote { margin: 0; color: var(--muted); font-size: 14px; }
-#qrSheet .field { flex: none; }
+#qrSheet .field, #cardNoteBox { flex: none; }
 #qrText { font-size: 16px; }  /* any smaller and iOS zooms the page when the box takes focus */
 #qrImg { image-rendering: auto; }
 #recClip:disabled { opacity: .75; cursor: progress; }
@@ -1168,7 +1170,11 @@ button.avatar:hover { outline: 2px solid var(--line); outline-offset: 2px; }
       <button id="shPostcard" role="tab" aria-selected="true" type="button">Postcard</button>
       <button id="shClip" role="tab" aria-selected="false" type="button">Clip</button>
     </div>
-    <div class="shareview"><img id="saveImg" alt="A postcard of the cat and its world"></div>
+    <div class="shareview"><img id="saveImg" alt="A postcard of the cat and its world"><img id="saveBack" alt="" hidden></div>
+    <div class="field" id="cardNoteBox">
+      <label class="label" for="cardNote">Write on the back</label>
+      <textarea id="cardNote" rows="2" maxlength="140" autocomplete="off" placeholder="A few words, if you like"></textarea>
+    </div>
     <p id="shareNote" aria-live="polite"></p>
     <div class="row">
       <button class="btn primary" id="savePng" type="button">Save postcard</button>
@@ -2584,7 +2590,7 @@ const canSave = () => !!downloads || !window.claude || downloadsPending;
 function updateSaveButtons() { document.querySelectorAll("[data-save]").forEach(b => { b.hidden = !canSave(); }); if (!$("#saveSheet").hidden) syncShare(); }
 function saveFile(filename, data, type = "application/json") {
   if (downloads) {
-    downloads.save({ filename, data }).then(() => toast(`Saved ${filename}`), err => {
+    return downloads.save({ filename, data }).then(() => toast(`Saved ${filename}`), err => {
       const code = err && err.code;
       if (code === "declined") return;
       toast(code === "rate_limited" ? "A save is already waiting for your answer." : `Couldn't save ${filename} here. Use Copy instead.`);
@@ -4031,6 +4037,7 @@ function scaryStep(c, now) {
 /* The fright: the cat runs home, or to the nearest hiding place well away from the creature, and hides there */
 function scare(cat, c) {
   const sp = getSprite(c.sprite), label = lower(sp ? sp.name : "creature"), n = meta.catName;
+  jot("scared", label);
   const tg = sim.targets || (sim.targets = Object.fromEntries(CAT_TAGS.map(t => [t, cellsFor(t)])));
   if (cat.carry) { sim.gifts.push({ x: cat.x, y: cat.y, kind: cat.carry }); cat.carry = null; }  /* drops what it was carrying */
   cat.chase = null; cat.path = []; cat.goal = null; cat.timer = 0; cat.pose = null;
@@ -4090,6 +4097,7 @@ function addBond(d) {
   L.bond = Math.max(0, Math.min(100, Math.round((L.bond + d) * 10) / 10));
   const after = bondLevel(L.bond), n = meta.catName;
   if (after > before) {
+    jot("bond", BOND[after].name);
     const perk = [``, `${n} comes when you call and enjoys being petted.`, `${n} may follow you around, roll over for belly rubs and bring you gifts.`, `${n} greets you, brings more gifts and naps near you.`][after];
     toast(`${n} trusts you more: ${BOND[after].name}! ${perk}`);
     if (sim && sim.cat) sim.cat.heartUntil = performance.now() + 3000;
@@ -4172,6 +4180,7 @@ function fulfillWish() {
   const w = sim.wish, cat = sim.cat, n = meta.catName;
   if (!w) return;
   sim.wish = null; sim.wishCool = tick + 140;
+  jot("wish");
   addBond(5);
   if (cat) { cat.heartUntil = performance.now() + 2600; likeSpot(cat.x, cat.y, 2); }
   say(w.kind === "food" ? `${n} purrs. Thank you for the food!` : w.kind === "play" ? `${n} is so happy you played together.` : `${n} melts into a puddle of purrs.`);
@@ -4181,6 +4190,28 @@ function wishProgress(kind, need) {
   const w = sim.wish;
   if (!w || w.kind !== kind) return;
   if (++w.progress >= need) fulfillWish();
+}
+
+/* ----- Kedi's line: what the cat writes on the back of a postcard ----------
+   Every line is written by a person, whole, and only {cat}, {world} and {thing} are filled in. A postcard takes a line
+   for the most notable thing that happened in this world since it opened, in LINE_ORDER; a kind with no lines is skipped,
+   and with none at all the back carries only your own note. */
+const KEDI_LINES = {
+  bond: [],     /* the cat came to trust you more; {thing} is the new level: Friendly, Close or Best friends */
+  gift: [],     /* you kept a gift the cat brought; {thing} is what it was: a leaf, a feather, a shiny pebble... */
+  scared: [],   /* something scary crept up and the cat ran; {thing} is what it was: skeleton, umibōzu... */
+  wish: [],     /* you answered the cat's wish */
+  zoomies: [],  /* the cat had the zoomies */
+  quiet: [],    /* nothing much happened, a calm day */
+};
+const LINE_ORDER = ["bond", "gift", "scared", "wish", "zoomies", "quiet"];
+let diary = {};  /* kind -> { thing }: what happened in this world since it opened */
+const jot = (kind, thing = "") => { diary[kind] = { thing }; };
+function kediLine() {
+  const k = LINE_ORDER.find(k => KEDI_LINES[k].length && (k === "quiet" || diary[k]));
+  if (!k) return "";
+  const fill = { cat: meta.catName, world: meta.name || "this world", thing: (diary[k] || {}).thing || "" };
+  return oneOf(KEDI_LINES[k]).replace(/\{(cat|world|thing)\}/g, (_, v) => fill[v]);
 }
 
 /* ----- gifts: a trusting cat brings you things it finds ----- */
@@ -4205,6 +4236,7 @@ function collectGift(g) {
   const L = life(), n = meta.catName;
   sim.gifts.splice(sim.gifts.indexOf(g), 1);
   L.gifts[g.kind] = (L.gifts[g.kind] || 0) + 1;
+  jot("gift", GIFT_KINDS[g.kind]);
   addBond(1.5);
   const total = Object.values(L.gifts).reduce((a, b) => a + b, 0);
   say(`You keep ${GIFT_KINDS[g.kind]} from ${n}. That's ${total} gift${total === 1 ? "" : "s"} so far.`);
@@ -4404,6 +4436,7 @@ function loaf(cat) { cat.state = "loaf"; cat.timer = 12 + rand(12); say(oneOf([`
 function zoomies(cat, f) {
   const far = f.order.filter(i => f.dist[i] >= 8 && f.dist[i] <= 16);
   if (!far.length) return false;
+  jot("zoomies");
   cat.goal = { kind: "zoomies" }; cat.path = pathTo(f, oneOf(far)); cat.state = "walk";
   say(oneOf([`${meta.catName} has the zoomies!`, `${meta.catName} suddenly races across the garden!`]));
   return true;
@@ -5120,12 +5153,111 @@ function postcardCanvas() {
   const bond = `${"♥︎".repeat(lv + 1)}${"♡︎".repeat(3 - lv)}  ${BOND[lv].name}`;
   x.fillStyle = "#ff7eb6"; x.font = `700 28px ${fam}`; x.fillText(bond, tx, my + mh + 228);
   /* signed with the pixel title */
-  const title = $("#titleArt");
-  if (title && title.width) {
+  const title = drawPixelText(document.createElement("canvas"), "POSTCARDS FROM KEDI", "#ebe7dc");
+  {
     const s = 4, w = title.width * s, h = title.height * s;
     x.globalAlpha = 0.5; x.imageSmoothingEnabled = false;
     x.drawImage(title, Math.round((CW - w) / 2), CH - 40 - h, w, h);
     x.globalAlpha = 1;
+  }
+  return c;
+}
+
+/* The back of the postcard, as on a real one: greetings, Kedi's line and your note, a stamp with the cat, a postmark,
+   and the world itself as a garden QR code that opens it. The code is drawn one card pixel to a sprite pixel, so its
+   squares stay crisp for scanners; a world whose link is too long for the card goes without one. */
+const PAPER = "#f3ecdc", INK = "#2b2620", POST_INK = "rgba(52, 48, 74, 0.6)", MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ");
+const CARD_W = 1080, CARD_H = 1350, CARD_M = 40;
+let cardQr = null, cardLine = "";  /* the open world's QR, made once per link, and Kedi's line, picked when the sheet opens */
+async function postcardQr() {
+  let url = null;
+  try { url = await worldLink(); } catch (_) { return { url, img: null }; }
+  if (cardQr && cardQr.url === url) return cardQr;
+  const b = linkPayload(worldObject()).b, look = QR_LOOKS.find(l => l.world === b) || QR_LOOKS[0];
+  const sp = getSprite(catCfg.sit) || catSprite(), rgb = h => { const v = parseInt(h.slice(1, 7), 16); return [v >> 16, (v >> 8) & 255, v & 255]; };
+  let img = null;
+  try {
+    const q = qrPixels(new TextEncoder().encode(url), look, { cat: sp ? sp.px.map(k => (k ? rgb(pal[k]) : null)) : null, border: 6, fit: Math.floor((CARD_W - CARD_M) / T) });
+    if (q.w <= CARD_W - CARD_M) img = new ImageData(q.data, q.w, q.w);
+  } catch (_) {}  /* longer than any QR code holds */
+  return (cardQr = { url, img });
+}
+function wrapText(x, text, maxW) {
+  const out = [];
+  String(text).split("\n").forEach(par => {
+    let line = "";
+    par.split(/\s+/).filter(Boolean).forEach(w => { const t = line ? `${line} ${w}` : w; if (!line || x.measureText(t).width <= maxW) line = t; else { out.push(line); line = w; } });
+    if (line) out.push(line);
+  });
+  return out;
+}
+function drawStamp(x, X, Y, w, h) {
+  const fam = uiFont(), live = !!(sim && sim.cat), now = performance.now(), pic = { x: X + 12, y: Y + 12, w: w - 24, h: h - 24 - 30 };
+  x.save(); x.shadowColor = "rgba(0, 0, 0, .18)"; x.shadowBlur = 10; x.shadowOffsetY = 3;
+  x.fillStyle = "#fffdf7"; x.fillRect(X, Y, w, h); x.restore();
+  x.fillStyle = PAPER;  /* the perforations: little bites of paper all round */
+  for (let i = 8; i < w; i += 16) [Y, Y + h].forEach(yy => { x.beginPath(); x.arc(X + i, yy, 5, 0, Math.PI * 2); x.fill(); });
+  for (let j = 8; j < h; j += 16) [X, X + w].forEach(xx => { x.beginPath(); x.arc(xx, Y + j, 5, 0, Math.PI * 2); x.fill(); });
+  const [fx, fy] = catSpot(now, live);
+  x.save(); x.beginPath(); x.rect(pic.x, pic.y, pic.w, pic.h); x.clip();
+  drawFocus(x, pic, 40, fx, fy, live ? tick : 0, now, live, true);
+  x.restore();
+  x.fillStyle = INK; x.textAlign = "center"; x.textBaseline = "alphabetic";
+  const name = (meta.catName || "Kedi").toUpperCase();
+  fitFont(x, name, 800, 18, fam, w - 28); x.fillText(name, X + w / 2, Y + h - 18);
+}
+function drawPostmark(x, cx, cy, r = 60) {
+  const d = new Date(), date = `${d.getDate()} ${MONTHS[d.getMonth()]} ${d.getFullYear()}`, fam = uiFont();
+  x.save(); x.translate(cx, cy); x.rotate(-0.14);
+  x.strokeStyle = x.fillStyle = POST_INK;
+  x.lineWidth = 4; x.beginPath(); x.arc(0, 0, r, 0, Math.PI * 2); x.stroke();
+  x.lineWidth = 2; x.beginPath(); x.arc(0, 0, r - 11, 0, Math.PI * 2); x.stroke();
+  x.textAlign = "center"; x.textBaseline = "middle";
+  fitFont(x, date, 800, 19, fam, r * 1.45); x.fillText(date, 0, 1);
+  const where = (meta.name || "a garden").toUpperCase();
+  fitFont(x, where, 700, 12, fam, r * 1.1); x.fillText(where, 0, -r * 0.42);
+  fitFont(x, "KEDI POST", 700, 12, fam, r * 1.1); x.fillText("KEDI POST", 0, r * 0.44);
+  x.lineWidth = 4;  /* the wavy cancel lines */
+  for (const dy of [-24, -8, 8, 24]) {
+    x.beginPath();
+    for (let i = 0; i <= 100; i += 4) { const px = -r - 8 - i, py = dy + Math.sin(i / 9) * 4; if (i) x.lineTo(px, py); else x.moveTo(px, py); }
+    x.stroke();
+  }
+  x.restore();
+}
+function postcardBack(qr, note, line) {
+  const c = document.createElement("canvas"), x = c.getContext("2d"), fam = uiFont(), M = CARD_M, n = meta.catName || "Kedi";
+  c.width = CARD_W; c.height = CARD_H;
+  x.fillStyle = PAPER; x.fillRect(0, 0, CARD_W, CARD_H);
+  /* the code at the bottom, the same margin under it as beside it; a world too big for a code shows its whole map there instead */
+  const TP = Math.floor((CARD_W - 144) / Math.max(W, H)), qw = qr.img ? qr.img.width : W * TP, qh = qr.img ? qw : H * TP;
+  const qx = (CARD_W - qw) >> 1, qy = CARD_H - qx - qh;
+  if (qr.img) x.putImageData(qr.img, qx, qy);
+  else {
+    const live = !!(sim && sim.cat);
+    x.save(); rrect(x, qx, qy, qw, qh, 16); x.clip();
+    drawFocus(x, { x: qx, y: qy, w: qw, h: qh }, TP, W / 2, H / 2, live ? tick : 0, performance.now(), live, true);
+    x.restore();
+  }
+  const sw = 150, sh = 180, sx = CARD_W - M - sw, sy = M - 4, pr = 58;
+  drawStamp(x, sx, sy, sw, sh);
+  drawPostmark(x, sx + 2, sy + sh - 30, pr);
+  /* the words: greetings beside the stamp, then the message to the left of the postmark's cancel lines */
+  x.textAlign = "left"; x.textBaseline = "alphabetic"; x.fillStyle = INK;
+  x.globalAlpha = 0.7; x.font = `600 26px ${fam}`; x.fillText("Greetings from", M, M + 24); x.globalAlpha = 1;
+  const world = meta.name || "a garden";
+  fitFont(x, world, 800, 52, fam, sx - 24 - M); x.fillText(world, M, M + 78);
+  const bodyW = sx + 2 - pr - 8 - 100 - 24 - M, bottom = qy - 14, lh = 36;
+  x.font = `italic 500 28px ${fam}`;
+  let lines = [line, note].filter(Boolean).flatMap(t => wrapText(x, t, bodyW));
+  const top = M + 124, room = Math.max(0, Math.floor((bottom - top) / lh));  /* message lines that leave a line for the signature */
+  if (lines.length > room) { lines = lines.slice(0, room); if (room) lines[room - 1] = lines[room - 1].replace(/\s*\S*$/, "…"); }
+  let y = top;
+  lines.forEach(l => { x.fillText(l, M, y); y += lh; });
+  x.font = `700 28px ${fam}`; x.fillText(`— ${n}`, M, Math.min(y, bottom));
+  if (qr.img) {
+    x.textAlign = "right"; x.globalAlpha = 0.7; x.font = `600 20px ${fam}`;
+    x.fillText(`Scan the garden to visit ${n}`, CARD_W - M, qy - 14); x.globalAlpha = 1;
   }
   return c;
 }
@@ -5272,18 +5404,20 @@ function syncShare(state) {
   $("#recClip").textContent = busy ? (state === "making" ? "Making the GIF…" : `Recording… ${Math.ceil(clip.left * CLIP.ms / 1000)} s`) : ready ? "Record again" : "Record 4 seconds";
   const n = meta.catName || "Kedi";
   $("#shareNote").textContent = post
-    ? `${n} and its world in one picture. Save it, or press and hold it (right-click on a computer) to copy it. Copy link lets anyone visit ${n} and play.`
+    ? (cardQr && cardQr.url && !cardQr.img ? `Front and back, like a real postcard. This world is too big for a code on the card, so Copy link sends it.` : `Front and back, like a real postcard. Scanning the garden on the back opens ${n}'s world, and so does Copy link.`)
     : busy ? `Recording ${n}, close up. Keep this open for 4 seconds.`
     : ready ? `${n}'s clip loops for ever. Save it, or record again.`
     : `Records 4 seconds of ${n}, close up, as a looping GIF.`;
   const img = $("#saveImg");
-  if (post) { img.alt = `A postcard of ${n} and its world`; }
+  $("#saveBack").hidden = !post; $("#cardNoteBox").hidden = !post;
+  img.closest(".shareview").classList.toggle("two", post);
+  if (post) { img.alt = `The front of a postcard: ${n} and its world`; $("#saveBack").alt = `The back: a note from ${n} and a garden QR code that opens its world`; }
   else if (ready && !busy) { img.src = clip.url; img.alt = `A 4-second clip of ${n}`; }
 }
 function showShare(mode) {
   shareMode = mode;
   $("#copyLink").textContent = "Copy link";
-  if (mode === "postcard") $("#saveImg").src = postcardCanvas().toDataURL("image/png");
+  if (mode === "postcard") { $("#saveImg").src = postcardCanvas().toDataURL("image/png"); showBack(); }
   else if (!(clip && clip.url)) {
     const c = clipCanvas(), now = performance.now();
     drawClipFrame(c.getContext("2d"), clipCam(null, now), now);
@@ -5291,15 +5425,30 @@ function showShare(mode) {
   }
   syncShare();
 }
+const cardNote = () => $("#cardNote").value.trim();
+async function showBack() {
+  const qr = await postcardQr();
+  if (shareMode !== "postcard" || $("#saveSheet").hidden) return;
+  $("#saveBack").src = postcardBack(qr, cardNote(), cardLine).toDataURL("image/png");
+  syncShare();
+}
+let noteTimer = 0;
+$("#cardNote").addEventListener("input", () => { clearTimeout(noteTimer); noteTimer = setTimeout(showBack, 250); });
 $("#gPicture").onclick = $("#menuPicture").onclick = () => {
   dropClip();
+  cardLine = kediLine();
   showShare("postcard");
   openSheet("#saveSheet", "#savePng");
 };
 $("#shPostcard").onclick = () => { if (!(clip && clip.timer)) showShare("postcard"); };
 $("#shClip").onclick = () => showShare("clip");
-$("#savePng").onclick = () => {
-  postcardCanvas().toBlob(b => { if (b) saveFile(`${fileStem()}-postcard.png`, b, "image/png"); else toast("Couldn't make the postcard."); }, "image/png");
+$("#savePng").onclick = async () => {
+  const qr = await postcardQr();
+  for (const [side, c] of [["front", postcardCanvas()], ["back", postcardBack(qr, cardNote(), cardLine)]]) {
+    const b = await new Promise(r => c.toBlob(r, "image/png"));
+    if (!b) { toast("Couldn't make the postcard."); return; }
+    await saveFile(`${fileStem()}-postcard-${side}.png`, b, "image/png");
+  }
 };
 $("#recClip").onclick = recordClip;
 $("#saveGif").onclick = () => { if (clip && clip.blob) saveFile(`${fileStem()}-clip.gif`, clip.blob, "image/gif"); };
@@ -5601,7 +5750,7 @@ const QR_LOOKS = [
 ];
 const qrScale = w => [8, 4, 2, 1].find(f => w * f <= 4096);  // 4096 px is as big as a phone's canvas goes
 /* The picture, one pixel to a sprite pixel: ponds and meadow in the pattern of the code, the world's own cat in a plain square of ground in the middle, a planted border */
-function qrPixels(bytes, look) {
+function qrPixels(bytes, look, opt = {}) {
   const d = STARTERS[look.world], hex = Object.fromEntries(d.palette.map(p => [p.key, p.hex]));
   const rgb = k => { const v = parseInt(hex[k].slice(1, 7), 16); return [v >> 16, (v >> 8) & 255, v & 255]; };
   const luma = c => 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
@@ -5624,8 +5773,8 @@ function qrPixels(bytes, look) {
     return tint(col, yG - DROP * Math.min(1, Math.max(0, (yG - luma(col)) / (yG / 2))), CHROMA);
   });
   const wild = id => (id ? cells(id).map(c => (c === "." ? frame : rgb(c))) : Array(64).fill(frame));
-  const cat = cells("cat").map(c => (c === "." ? null : rgb(c)));  // the world's own cat, in its own colours: white Kedi, orange Milo, cream Tama
-  const m = qrMatrix(bytes), n = m.length, Q = 8, S = n + 2 * Q, w = S * T, tiles = {};
+  const cat = opt.cat || cells("cat").map(c => (c === "." ? null : rgb(c)));  // the world's own cat, in its own colours: white Kedi, orange Milo, cream Tama
+  const m = qrMatrix(bytes), n = m.length, Q = Math.max(4, Math.min(opt.border || 8, opt.fit ? Math.floor((opt.fit - n) / 2) : 8)), S = n + 2 * Q, w = S * T, tiles = {};
   const spoils = p => {  // the most bytes any one block loses if a p by p square in the middle is wrong, all of it
     const hit = new Set(), lost = {}, a = (n - p) / 2;
     for (let y = a; y < a + p; y++) for (let x = a; x < a + p; x++) { const c = m.own[y][x]; if (c >= 0 && !hit.has(c)) { hit.add(c); lost[m.blk[c]] = (lost[m.blk[c]] || 0) + 1; } }
@@ -5796,21 +5945,29 @@ function renderAll() { refreshThumbs(); renderMap(); refreshMeta(); refreshTagSu
 
 
 /* The title, drawn in a small pixel lettering of the page's own */
-function drawTitle() {
-  const G = {
-    G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."], A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
-    R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"], D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
-    E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"], N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
-    C: [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."], T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
-    I: [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
-  };
-  const text = "CAT IN A GARDEN", c = $("#titleArt"), px = 3, adv = ch => (ch === " " ? 3 : 6);
+/* Pixel letters, 5 by 7: the app's title and the postcards' signature */
+const GLYPHS = {
+  G: [".###.", "#...#", "#....", "#.###", "#...#", "#...#", ".###."], A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+  R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"], D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"], N: ["#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#", "#...#"],
+  C: [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."], T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+  I: [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."], P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+  O: [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."], S: [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+  F: ["#####", "#....", "#....", "####.", "#....", "#....", "#...."], M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+  K: ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+};
+function drawPixelText(c, text, color) {
+  const adv = ch => (ch === " " ? 3 : 6);
   c.width = [...text].reduce((w, ch) => w + adv(ch), 0) - 1; c.height = 7;
-  c.style.width = `${c.width * px}px`; c.style.height = `${7 * px}px`;
   const x = c.getContext("2d");
-  x.fillStyle = "#ebe7dc";
+  x.fillStyle = color;
   let at = 0;
-  [...text].forEach(ch => { (G[ch] || []).forEach((row, y) => [...row].forEach((v, i) => { if (v === "#") x.fillRect(at + i, y, 1, 1); })); at += adv(ch); });
+  [...text].forEach(ch => { (GLYPHS[ch] || []).forEach((row, y) => [...row].forEach((v, i) => { if (v === "#") x.fillRect(at + i, y, 1, 1); })); at += adv(ch); });
+  return c;
+}
+function drawTitle() {
+  const c = drawPixelText($("#titleArt"), "CAT IN A GARDEN", "#ebe7dc"), px = 3;
+  c.style.width = `${c.width * px}px`; c.style.height = `${7 * px}px`;
 }
 
 /* ---------- worlds: each kept whole (map, sprites, palettes, cat spots, recipe); one is open at a time ---------- */
@@ -6061,6 +6218,7 @@ $("#worldMenu").addEventListener("keydown", e => {
 /* ---------- loading a garden ---------- */
 function start(data, keepUndo) {
   if (keepUndo) pushUndo();
+  diary = {};
   try { fromJSON(data); } catch (err) { if (keepUndo) { undoStack.pop(); updateUndo(); } throw err; }
   syncPalettes(data);
   applyRecipe(data.recipe && typeof data.recipe === "object" ? data.recipe : starterRecipe());
