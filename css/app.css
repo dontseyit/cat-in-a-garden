@@ -224,12 +224,8 @@ h1,h2,h3,p{margin:0}
 .ring{position:fixed;z-index:39;pointer-events:none;border:2px solid var(--signal);border-radius:var(--r-md);box-shadow:0 0 0 1px var(--ink),inset 0 0 0 1px var(--ink)}
 .ring--round{border-radius:50%}
 
-/* ---------- builder (stub until the builder lands) ---------- */
+/* ---------- build mode hides the play parts (css/builder.css lays out the builder) ---------- */
 body[data-mode="build"] .dock,body[data-mode="build"] .readout,body[data-mode="build"] .top__right>*{display:none}
-.builder-stub{position:fixed;top:var(--top-h);right:0;bottom:0;width:360px;z-index:10;background:var(--paper-2);border-left:1px solid var(--line-2);
-  padding:var(--s-5);display:grid;align-content:start;gap:var(--s-4)}
-.builder-stub__title{font-size:var(--t-title);font-weight:600}
-body[data-mode="build"] .stage{padding-right:360px}
 
 /* ---------- the first look ---------- */
 @keyframes k-fade{from{opacity:0}to{opacity:1}}
