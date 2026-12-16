@@ -38,7 +38,8 @@ export function createSheet(app, registry) {
       const def = registry[name];
       if (!def) return;
       clearTimeout(hideTimer);
-      if (current) teardown(); else opener = from;
+      teardown();                                  /* the open sheet, or one still closing */
+      if (!current) opener = from;
       current = name;
       root.dataset.name = name;
       title.textContent = def.title;

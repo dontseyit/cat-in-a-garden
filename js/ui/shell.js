@@ -241,7 +241,7 @@ export function createShell(app) {
   });
 
   app.events.on('toast', toast);
-  app.events.on('world', () => { bondKey = giftKey = ''; paintMark(); paintNames(); layout(); paintReadout(); canvasLabel(); });
+  app.events.on('world', () => { bondKey = giftKey = ''; $('[data-rename-form]').hidden = true; paintMark(); paintNames(); layout(); paintReadout(); canvasLabel(); });
   app.events.on('changed', () => { paintMark(); paintNames(); layout(); canvasLabel(); });
   app.events.on('paused', (on) => { $('[data-paused]').hidden = !on; });
   app.onSim('say', ({ text }) => say(text));
