@@ -174,7 +174,7 @@ The old simulation is ported, then extended. All numbers in one tuning table
   the rules in 6.3. Rendering interpolates between steps.
 - Old rates were per 400 ms tick; convert, then retune to these targets for a played session:
   hunger reaches "hungry" (75) about 20 min after a full meal; thirst about 12 min after drinking;
-  an awake stretch lasts 6–10 min, a nap 2–4 min; fun falls to "bored" in about 6 min without play;
+  an awake stretch lasts 6–10 min, a nap 2–4 min; fun falls to "bored" in about 10–15 min of idling (self-play barely lifts it), so a play wish comes after about 6–10 min;
   love falls to "lonely" in about 10 min without contact.
 - **Day phase** from the local clock (`js/sim/clock.js`): night 22:00–06:00, dawn 06:00–08:00, day,
   dusk 18:00–22:00. Phase drives (a) a light value for the renderer (a cool dim at night, warm at dusk
