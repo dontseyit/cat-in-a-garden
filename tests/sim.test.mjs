@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { astar, route } from '../js/sim/nav.js';
 import { createSim } from '../js/sim/sim.js';
-import { fromJSON } from '../js/world/format.js';
+import { fromJSON, normLife } from '../js/world/format.js';
+import { setCat } from '../js/world/cats.js';
 import { isOpen } from '../js/world/query.js';
 import { mulberry32 } from '../js/core/rng.js';
 import starters from '../js/content/starters.js';
@@ -104,6 +105,48 @@ const tests = [
       seen.delete('tail'); seen.delete('idle');
       assert.ok(seen.size >= 5, `${w.meta.name}: ${[...seen]}`);
     }
+  }],
+
+  ['life(): assigning it back keeps the live record; a cat switch still loads the other cat', () => {
+    const w = world(0, { bond: 30, bowl: 0 }), sim = createSim(w, { now: () => NOON, random: mulberry32(5) });
+    w.meta.life = sim.life();                       /* what the app does on save */
+    assert.equal(sim.fillBowl(), 'filled');
+    const bond = sim.cat.bond.value;
+    assert.ok(bond > 30, 'filling an empty bowl gains bond');
+    sim.worldChanged();
+    assert.equal(sim.cat.bond.value, bond, 'bond kept');
+    assert.equal(sim.cat.bowl, 100, 'bowl kept');
+    assert.equal(w.meta.life, sim.life(), 'life() is world.meta.life');
+    w.meta.cats = { tama: { name: 'Tama', life: normLife({ bond: 60 }) } };
+    sim.life(); setCat(w, 'tama'); sim.worldChanged();
+    assert.equal(sim.cat.catId, 'tama');
+    assert.equal(sim.cat.bond.value, 60, 'the other cat\'s life');
+    assert.equal(w.meta.cats.kedi.life.bond, bond, 'the leaving cat keeps its own');
+  }],
+
+  ['a feather pounce lunges onto the feather tile', () => {
+    const w = world(0, { bond: 50, needs: { energy: 90, hunger: 10, thirst: 10, fun: 5, love: 90 } });
+    const sim = createSim(w, { now: () => NOON, random: mulberry32(2) });
+    sim.update(0.1);
+    let fx = -1, fy = -1;
+    const c0 = sim.state.cat;
+    for (const [dx, dy] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
+      const x = Math.floor(c0.x) + dx, y = Math.floor(c0.y) + dy;
+      if (isOpen(w, x, y)) { fx = x; fy = y; break; }
+    }
+    assert.ok(fx >= 0, 'an open tile near the cat');
+    let pounced = false, landed = false, before = '';
+    sim.on('pounce', () => { pounced = true; });
+    for (let s = 0; s < 80 && !landed; s++) {
+      if (s % 20 === 0) sim.feather(fx + 0.5 + (s % 40 ? 0.2 : 0), fy + 0.5);   /* nudge it so it stays live */
+      const c = sim.state.cat, cell = `${Math.floor(c.x)},${Math.floor(c.y)}`;
+      if (!pounced) before = cell;
+      else if (cell === `${fx},${fy}`) landed = true;
+      sim.update(0.1);
+    }
+    assert.ok(pounced, 'it pounced');
+    assert.notEqual(before, `${fx},${fy}`, 'it pounced from another tile');
+    assert.ok(landed, 'and landed on the feather');
   }],
 
   ['same seed and clock give the same run', () => {

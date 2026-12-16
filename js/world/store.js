@@ -43,11 +43,34 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
 
   const cache = new Map();                 /* id → saved text: worlds still work for the visit without storage */
   let index = { active: null, list: [] };
+  const known = new Set();                 /* every id this tab has listed, made or removed (see saveIndex) */
   let prefs = { intro: false, grid: true, ...(get(KEYS.prefs) || {}) };
 
   const entry = (id) => index.list.find((w) => w.id === id) || null;
   const newId = () => 'w' + now().toString(36) + random().toString(36).slice(2, 6);
-  const saveIndex = () => set(KEYS.worlds, { v: 1, active: index.active, list: index.list });
+  /**
+   * Write the index. Another tab may have written it since: its worlds this tab has never seen (and whose file
+   * still exists) are kept, so neither tab orphans the other's worlds; worlds this tab removed stay removed.
+   * @returns {boolean} false when the write failed (true without storage: there is nothing to write)
+   */
+  function saveIndex() {
+    if (!ok) return true;
+    const stored = get(KEYS.worlds);
+    (Array.isArray(stored?.list) ? stored.list : []).forEach((w) => {
+      const id = w && String(w.id);
+      if (!w?.id || known.has(id) || raw(worldKey(id)) == null) return;
+      known.add(id);
+      index.list.push({ id, name: String(w.name || 'Untitled world').slice(0, 60), at: Number(w.at) || 0 });
+    });
+    return set(KEYS.worlds, { v: 1, active: index.active, list: index.list });
+  }
+  /** The index write after adding `ids` failed: take them out again (files too) and report no room. */
+  function commit(ids) {
+    if (saveIndex()) return;
+    index.list = index.list.filter((w) => !ids.includes(w.id));
+    ids.forEach(drop);
+    throw new Error(NO_ROOM);
+  }
   function uniqueName(base, except) {
     base = String(base || '').trim().slice(0, 60) || 'Untitled world';
     const taken = (n) => index.list.some((w) => w.id !== except && w.name.toLowerCase() === n.toLowerCase());
@@ -71,6 +94,7 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
     const file = toJSON(fromJSON(d));
     file.meta.name = uniqueName(name || file.meta.name);
     const id = newId();
+    known.add(id);
     if (!writeText(id, JSON.stringify(file))) { drop(id); throw new Error(NO_ROOM); }
     const i = after ? index.list.findIndex((w) => w.id === after) : -1;
     index.list.splice(i >= 0 ? i + 1 : index.list.length, 0, { id, name: file.meta.name, at: at ?? now() });
@@ -80,25 +104,29 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
 
   /* Version 1.2 and earlier kept one garden (draft) with its palettes and recipe beside it: it becomes a world. */
   function migrateDraft() {
-    const draft = get(KEYS.draft), ids = [];
-    let note = null;
-    if (draft && typeof draft === 'object') {
-      if (!prefs.kedi && draft.meta && typeof draft.meta === 'object') {   /* the default cat was called Mochi */
-        if (draft.meta.catName === 'Mochi') draft.meta.catName = 'Kedi';
-        if (draft.meta.name === "Mochi's garden") draft.meta.name = "Kedi's garden";
-      }
-      const oldPals = get(KEYS.palettes), oldRecipe = get(KEYS.recipe);
-      if (oldPals && Array.isArray(oldPals.list) && Array.isArray(draft.palette)) {
-        draft.palettes = oldPals.list.filter((p) => p && p.hex && typeof p.hex === 'object')
-          .map((p) => ({ name: p.name, colors: draft.palette.map((c) => ({ key: c.key, name: c.name, hex: p.hex[c.key] || c.hex })) }));
-        const act = oldPals.list.find((p) => p && p.id === oldPals.active);
-        if (act) draft.activePalette = act.name;
-      }
-      draft.recipe = oldRecipe && typeof oldRecipe === 'object' ? oldRecipe : STARTERS[0].recipe;
-      try { ids.push(add(draft)); note = 'migrated'; } catch (_) { note = 'lost'; const r = raw(KEYS.draft); if (r) set(KEYS.broken, r); }
+    const rawDraft = raw(KEYS.draft), draft = get(KEYS.draft), ids = [];
+    let note = null, keep = false;
+    if (rawDraft != null) {
+      try {
+        if (!draft || typeof draft !== 'object') throw new Error('unreadable');
+        if (!prefs.kedi && draft.meta && typeof draft.meta === 'object') {   /* the default cat was called Mochi */
+          if (draft.meta.catName === 'Mochi') draft.meta.catName = 'Kedi';
+          if (draft.meta.name === "Mochi's garden") draft.meta.name = "Kedi's garden";
+        }
+        const oldPals = get(KEYS.palettes), oldRecipe = get(KEYS.recipe);
+        if (oldPals && Array.isArray(oldPals.list) && Array.isArray(draft.palette)) {
+          draft.palettes = oldPals.list.filter((p) => p && p.hex && typeof p.hex === 'object')
+            .map((p) => ({ name: p.name, colors: draft.palette.map((c) => ({ key: c.key, name: c.name, hex: p.hex[c.key] || c.hex })) }));
+          const act = oldPals.list.find((p) => p && p.id === oldPals.active);
+          if (act) draft.activePalette = act.name;
+        }
+        draft.recipe = oldRecipe && typeof oldRecipe === 'object' ? oldRecipe : STARTERS[0].recipe;
+        ids.push(add(draft)); note = 'migrated';
+      } catch (_) { note = 'lost'; keep = !set(KEYS.broken, rawDraft); }
     }
     STARTERS.forEach((st, i) => { if (i || !ids.length) ids.push(add(st, { at: 0 })); });
-    if (index.list.length) [KEYS.draft, KEYS.palettes, KEYS.recipe].forEach(remove);
+    /* the old keys go only once the draft is a world or set aside; never before the new index is written */
+    if (!keep && saveIndex()) [KEYS.draft, KEYS.palettes, KEYS.recipe].forEach(remove);
     return { ids, note };
   }
 
@@ -113,22 +141,27 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
     uniqueName,
 
     /**
-     * Load the index; on a first visit migrate a ≤ 1.2 garden and add the starter worlds.
-     * @returns {{active:string, note:null|'migrated'|'lost'|'fresh', message:string|null}}
+     * Load the index; on a first visit migrate a ≤ 1.2 garden and add the starter worlds. The active world is one
+     * that opens; when none does, the starters are added beside the others (nothing is deleted).
+     * @returns {{active:string, note:null|'migrated'|'lost'|'fresh'|'unreadable', message:string|null}}
      */
     boot() {
       const idx = get(KEYS.worlds);
       let note = null, message = null;
       if (idx && Array.isArray(idx.list)) {
-        index = { active: null, list: idx.list.filter((w) => w && w.id).slice(0, MAX_WORLDS)
+        const ids = new Set();
+        index = { active: null, list: idx.list.filter((w) => w && w.id && !ids.has(String(w.id)) && ids.add(String(w.id)))
           .map((w) => ({ id: String(w.id), name: String(w.name || 'Untitled world').slice(0, 60), at: Number(w.at) || 0 })) };
-        index.active = [String(idx.active), ...index.list.map((w) => w.id)].find((id) => entry(id) && readText(id) != null) || null;
+        index.list.forEach((w) => known.add(w.id));
+        const opens = (id) => { try { fromJSON(JSON.parse(readText(id))); return true; } catch (_) { return false; } };
+        index.active = [String(idx.active), ...index.list.map((w) => w.id)].find((id) => entry(id) && opens(id)) || null;
       }
       if (!index.active) {
-        index = { active: null, list: [] };
+        const had = index.list.length;
         const r = migrateDraft();
-        note = r.note || 'fresh';
+        note = r.note || (had ? 'unreadable' : 'fresh');
         index.active = r.ids[0];
+        if (note === 'unreadable') message = "Your worlds couldn't be opened, so the starter worlds were added beside them.";
         if (note === 'lost') message = "Your saved garden couldn't be read, so the starter worlds opened. Your old copy is set aside in this browser.";
         if (note === 'migrated') message = `Your garden is now a world of its own. ${andList(STARTERS.slice(1).map((st) => st.meta.name))} have joined it in Your worlds.`;
       }
@@ -153,17 +186,18 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
       return done;
     },
     /** Add a world file (validated) after `after`. Throws a plain Error on a bad file, too many worlds or no room. */
-    add(file, opts = {}) { const id = add(file, opts); saveIndex(); return id; },
+    add(file, opts = {}) { const id = add(file, opts); commit([id]); return id; },
     /** A copy of a world under a new unique name, right after it. @returns {string} new id */
     copy(id) {
       const d = this.read(id), src = entry(id);
       if (!d || !src) throw new Error("That world couldn't be read.");
       if (index.list.length >= MAX_WORLDS) throw new Error(TOO_MANY);
       const nid = newId(), name = uniqueName(src.name);
+      known.add(nid);
       d.meta = { ...(d.meta || {}), name };
       if (!writeText(nid, JSON.stringify(d))) { drop(nid); throw new Error(NO_ROOM); }
       index.list.splice(index.list.indexOf(src) + 1, 0, { id: nid, name, at: now() });
-      saveIndex();
+      commit([nid]);
       return nid;
     },
     /** Rename a world (unique, case-insensitive; empty → "Untitled world"). @returns {string} the name given */
@@ -187,8 +221,9 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
     addStarters() {
       if (index.list.length + STARTERS.length > MAX_WORLDS) throw new Error(TOO_MANY);
       let after = index.active;
-      const ids = STARTERS.map((st) => (after = add(st, { at: 0, after })));
-      saveIndex();
+      const ids = [];
+      try { STARTERS.forEach((st) => ids.push(after = add(st, { at: 0, after }))); } catch (err) { index.list = index.list.filter((w) => !ids.includes(w.id)); ids.forEach(drop); throw err; }
+      commit(ids);
       return ids;
     },
     /** Clear every garden-cat key (worlds, old sets, prefs), then start again with the starters. @returns {string} active id */
@@ -204,6 +239,9 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
       saveIndex();
       return index.active;
     },
+
+    /** The text of a ≤ 1.2 garden that couldn't be read at boot (set aside, never deleted), or null. Offer it as a download. */
+    recoverUnreadable: () => raw(KEYS.broken) ?? raw(KEYS.draft),
 
     /** Every world in one file (text, the v2 "everything" format). Save the open world first. */
     exportAll() {
@@ -231,8 +269,8 @@ export function createStore({ storage = globalThis.localStorage, onFull = () => 
         try { added.push(add(w, { name: w?.meta?.name || stem, after: added[added.length - 1] || index.active })); }
         catch (err) { problems.push(err?.message || "A world couldn't be read."); }
       });
-      saveIndex();
       if (!added.length) throw new Error(problems[0] || `Couldn't open ${fname}.`);
+      commit(added);
       const names = added.map((id) => entry(id).name);
       const message = `Added ${names.length === 1 ? names[0] : `${names.length} worlds`} from ${fname}.`
         + (problems.length ? ` ${plural(problems.length, 'world', 'worlds')} couldn't be read.` : '');

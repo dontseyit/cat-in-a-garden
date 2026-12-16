@@ -71,7 +71,7 @@ export function poseSprite(world, pose, step = 0) {
   const cfg = world.cat || {};
   const usable = (id) => (id && world.byId.has(id) ? id : null);
   if (pose === 'walk') {
-    const steps = (cfg.walk || []).filter((id) => world.byId.has(id));
+    const steps = (Array.isArray(cfg.walk) ? cfg.walk : [cfg.walk]).filter((id) => world.byId.has(id));
     if (steps.length) return steps[((step % steps.length) + steps.length) % steps.length];
     pose = 'sit';
   }

@@ -3,9 +3,9 @@
 // Pure: no DOM.
 
 import STARTERS from '../content/starters.js';
-import { T, ZONE_COLORS, cleanTags, slug, rebuildIndex, fromJSON } from './format.js';
+import { T, ZONE_COLORS, MAX_SPRITES, MAX_FRAMES, MAX_WALK, MAX_ZONES, cleanTags, slug, rebuildIndex, fromJSON } from './format.js';
 import { floodSame } from '../core/grid.js';
-import { generate, settleSpots } from './generator.js';
+import { generate, settleSpots, MAX_PICKS } from './generator.js';
 import { hasTag } from './query.js';
 
 export const SIZES = [20, 40];
@@ -189,6 +189,10 @@ export function resize(world, n) {
     kept.push({ ...a, x, y });
   });
   world.actors = kept;
+  /* favourite spots follow the map (every cat's, the current one's included) */
+  const shiftFavs = (life) => { if (life?.favs) life.favs = life.favs.map((f) => ({ ...f, x: f.x + ox, y: f.y + oy })).filter((f) => inside(f.x, f.y)); };
+  shiftFavs(world.meta.life);
+  Object.values(world.meta.cats || {}).forEach((c) => shiftFavs(c.life));
   return { moved: [...new Set(moved)], shrink };
 }
 
@@ -198,8 +202,9 @@ export const zoneById = (world, id) => world.zones.find((z) => z.id === id) || n
 export const zoneCells = (world, id) => world.zoneMap.reduce((n, v) => n + (v === id ? 1 : 0), 0);
 const uniqueZoneId = (world, name, except) => uniqueId((id) => world.zones.some((z) => z !== except && z.id === id), slug(name, 'zone'), '-');
 
-/** A new cat spot (name ≤ 32, unique; id = slug of the name; tint cycles ZONE_COLORS). */
+/** A new cat spot (name ≤ 32, unique; id = slug of the name; tint cycles ZONE_COLORS). @returns {Object|null} null at MAX_ZONES */
 export function addZone(world, name = 'New spot', rnd = Math.random) {
+  if (world.zones.length >= MAX_ZONES) return null;
   const nm = uniqueIn((n) => world.zones.some((z) => z.name === n), name, 32, rnd);
   const z = { id: uniqueZoneId(world, nm), name: nm, color: ZONE_COLORS[world.zones.length % ZONE_COLORS.length], tags: [] };
   world.zones.push(z);
@@ -248,10 +253,13 @@ const frameElsewhere = (world, id, except) => world.sprites.some((s) => s !== ex
 /** Locked sprites (a cat pose, a frame of another sprite) cannot be deleted. */
 export const isLocked = (world, s) => catUses(world, s.id) || frameElsewhere(world, s.id);
 
+/** Room for `n` more sprites? (MAX_SPRITES, the most a file is read with) */
+export const roomFor = (world, n = 1) => world.sprites.length + n <= MAX_SPRITES;
 const blank = (id, name, extra = {}) => ({ id, name, px: new Array(T * T).fill(null), solid: false, hidden: false, actor: null, frames: null, tags: [], ...extra });
 
-/** A blank sprite "New element" (id custom_N), placed after the last visible sprite. */
+/** A blank sprite "New element" (id custom_N), placed after the last visible sprite. @returns {Object|null} null when full */
 export function newSprite(world, rnd = Math.random) {
+  if (!roomFor(world)) return null;
   let n = 1; while (world.byId.has(`custom_${n}`)) n++;
   const s = blank(`custom_${n}`, uniqueIn(spriteNameTaken(world), 'New element', 24, rnd));
   let at = -1; world.sprites.forEach((o, i) => { if (!o.hidden) at = i; });
@@ -259,9 +267,9 @@ export function newSprite(world, rnd = Math.random) {
   rebuildIndex(world);
   return s;
 }
-/** A copy (id <base>_copyN): pixels, solid and tags; not its actor role or frames. */
+/** A copy (id <base>_copyN): pixels, solid and tags; not its actor role or frames. @returns {Object|null} null when full */
 export function duplicateSprite(world, id, rnd = Math.random) {
-  const src = sp(world, id); if (!src) return null;
+  const src = sp(world, id); if (!src || !roomFor(world)) return null;
   let n = 2, nid; do { nid = `${src.id.replace(/_\d+$/, '')}_copy${n++}`; } while (world.byId.has(nid));
   const copy = { ...blank(nid, uniqueIn(spriteNameTaken(world), src.name, 24, rnd)), px: src.px.slice(), solid: src.solid, tags: (src.tags || []).slice() };
   world.sprites.splice(world.sprites.indexOf(src) + 1, 0, copy);
@@ -296,13 +304,13 @@ export function animOwner(world, s) {
 /** Frame ids of an owner, in order (just the owner when not animated). */
 export const framesOf = (world, owner) => (owner.frames && owner.frames.length ? owner.frames.filter((f) => world.byId.has(f)) : [owner.id]);
 
-/** Add a frame after the selected one, copying it. For a cat pose, adds a walk step. @returns {string|null} new id */
+/** Add a frame after the selected one, copying it. For a cat pose, adds a walk step. @returns {string|null} new id, null when full */
 export function addFrame(world, selectedId) {
   const sel = sp(world, selectedId);
-  if (!sel) return null;
+  if (!sel || !roomFor(world)) return null;
   if (sel.actor === 'cat' || catUses(world, sel.id)) return addWalkStep(world, selectedId);
   const owner = animOwner(world, sel);
-  if (!owner || owner.hidden) return null;
+  if (!owner || owner.hidden || (owner.frames?.length || 1) >= MAX_FRAMES) return null;
   if (!owner.frames || !owner.frames.length) owner.frames = [owner.id];
   let n = owner.frames.length + 1; while (world.byId.has(`${owner.id}_${n}`)) n++;
   const id = `${owner.id}_${n}`, at = owner.frames.indexOf(sel.id), pos = at < 0 ? owner.frames.length : at + 1;
@@ -341,9 +349,10 @@ export function catPoseList(world) {
   });
   return out;
 }
-/** Add a walk step after the selected step (copy of it, or of the last step). @returns {string} new id */
+/** Add a walk step after the selected step (copy of it, or of the last step). @returns {string|null} new id, null when full */
 export function addWalkStep(world, selectedId) {
   const cfg = world.cat || (world.cat = {});
+  if (!roomFor(world) || (Array.isArray(cfg.walk) ? cfg.walk.length : cfg.walk ? 1 : 0) >= MAX_WALK) return null;
   if (!Array.isArray(cfg.walk)) cfg.walk = cfg.walk ? [cfg.walk] : [];
   const walk = cfg.walk, cat = world.sprites.find((s) => s.actor === 'cat'), at = walk.indexOf(selectedId);
   const src = sp(world, at >= 0 ? selectedId : (walk[walk.length - 1] || cat?.id || selectedId));
@@ -389,9 +398,10 @@ export const clearPixels = (s) => { s.px.fill(null); };
 
 /* ---------- recipe picks ---------- */
 
-/** Add or remove a sprite from a recipe role's picks. */
+/** Add or remove a sprite from a recipe role's picks. @returns {boolean} false when unknown role or MAX_PICKS reached */
 export function toggleRecipePick(world, key, id) {
-  const list = world.recipe[key]; if (!Array.isArray(list)) return;
+  const list = world.recipe[key]; if (!Array.isArray(list)) return false;
   const at = list.indexOf(id);
-  if (at >= 0) list.splice(at, 1); else list.push(id);
+  if (at >= 0) list.splice(at, 1); else if (list.length >= MAX_PICKS) return false; else list.push(id);
+  return true;
 }

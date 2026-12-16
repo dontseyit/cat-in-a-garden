@@ -2,15 +2,15 @@
 
 import assert from 'node:assert/strict';
 import STARTERS from '../js/content/starters.js';
-import { fromJSON, toJSON, everythingText, normLife, NEEDS_DEFAULT } from '../js/world/format.js';
+import { fromJSON, toJSON, everythingText, normLife, NEEDS_DEFAULT, MAX_SPRITES } from '../js/world/format.js';
 import { generate } from '../js/world/generator.js';
-import { cellsFor, isOpen } from '../js/world/query.js';
+import { cellsFor, isOpen, poseSprite } from '../js/world/query.js';
 import { createHistory } from '../js/world/history.js';
 import { setCat } from '../js/world/cats.js';
 import { roleOf, applyRole, checkWorld } from '../js/world/roles.js';
-import { resize, paintCell, fillAt, deleteSprite, regrow, addFrame, deleteFrame, flipH, shiftPixels } from '../js/world/edit.js';
+import { resize, paintCell, fillAt, deleteSprite, regrow, addFrame, deleteFrame, flipH, shiftPixels, newSprite, addWalkStep } from '../js/world/edit.js';
 import { addSlot, removeSlot, duplicatePalette, deletePalette } from '../js/world/palette.js';
-import { createStore, KEYS } from '../js/world/store.js';
+import { createStore, KEYS, NO_ROOM } from '../js/world/store.js';
 import { qrMatrix, qrBytes } from '../js/share/qr.js';
 import { QR_LOOKS, qrPixels, closestLook } from '../js/share/qrlook.js';
 import { line } from '../js/content/lines.js';
@@ -239,6 +239,106 @@ export default {
     assert.equal(s.read(boot.active).meta.catName, 'Kedi');
     assert.equal(storage.getItem(KEYS.draft), null);
     assert.ok(everythingText([s.read(boot.active)]).includes('"worlds"'));
+  },
+
+  'store: two tabs keep each other\'s new worlds; removed stays removed'() {
+    const storage = memoryStorage(), a = createStore({ storage }), b = createStore({ storage });
+    a.boot(); b.boot();
+    const ia = a.add(STARTERS[1]), ib = b.add(STARTERS[2]);
+    const ids = () => { const s = createStore({ storage }); s.boot(); return s.list().map((e) => e.id); };
+    assert.ok(ids().includes(ia) && ids().includes(ib), 'neither tab orphaned the other\'s world');
+    assert.ok(a.remove(ia));
+    a.save(ib, a.read(ib) || b.read(ib));
+    assert.ok(!a.list().some((e) => e.id === ia), 'a world this tab removed is not merged back');
+  },
+
+  'store: a failed index write rolls back the add and says no room'() {
+    const storage = memoryStorage(), s = createStore({ storage });
+    s.boot();
+    const n = s.list().length, keys = storage.length, set = storage.setItem;
+    storage.setItem = (k, v) => { if (k === KEYS.worlds) throw new Error('full'); set(k, v); };
+    assert.throws(() => s.add(STARTERS[0]), (e) => e.message === NO_ROOM);
+    assert.throws(() => s.copy(s.active), (e) => e.message === NO_ROOM);
+    assert.equal(s.list().length, n);
+    assert.equal(storage.length, keys, 'no world text left behind');
+  },
+
+  'store: boot opens a world that loads, and never deletes ones that don\'t'() {
+    const storage = memoryStorage(), s = createStore({ storage });
+    s.boot();
+    const [x, y] = s.list().map((e) => e.id);
+    storage.setItem(`garden-cat:world:${x}`, '{"format":"nope"}');
+    storage.setItem(KEYS.worlds, JSON.stringify({ v: 1, active: x, list: s.list() }));
+    assert.equal(createStore({ storage }).boot().active, y, 'skips the unloadable active world');
+    s.list().forEach((e) => storage.setItem(`garden-cat:world:${e.id}`, 'broken'));
+    const t = createStore({ storage }), boot = t.boot();
+    assert.equal(boot.note, 'unreadable');
+    assert.ok(fromJSON(t.read(boot.active)));
+    assert.equal(t.list().length, 6, 'starters added beside the unreadable worlds');
+    assert.equal(storage.getItem(`garden-cat:world:${x}`), 'broken', 'nothing deleted');
+  },
+
+  'store: an unreadable 1.2 garden is set aside before the old key goes'() {
+    const storage = memoryStorage();
+    storage.setItem(KEYS.draft, '{oops');
+    const s = createStore({ storage }), boot = s.boot();
+    assert.equal(boot.note, 'lost');
+    assert.equal(s.recoverUnreadable(), '{oops');
+    assert.equal(storage.getItem(KEYS.draft), null);
+    const full = memoryStorage(), set = full.setItem;
+    full.setItem(KEYS.draft, '{oops');
+    full.setItem = (k, v) => { if (k === KEYS.broken) throw new Error('full'); set(k, v); };
+    const f = createStore({ storage: full });
+    f.boot();
+    assert.equal(full.getItem(KEYS.draft), '{oops', 'kept when the backup could not be written');
+    assert.equal(f.recoverUnreadable(), '{oops');
+  },
+
+  'format: odd cat poses, prototype names and long lists are made safe'() {
+    const d = toJSON(fromJSON(STARTERS[0]));
+    d.cat = { ...d.cat, walk: 'cat_walk1', bogus: 'x', sleep: 5 };
+    d.background = 'toString';
+    d.sprites[0].tags = Array.from({ length: 40 }, (_, i) => `t${i}`);
+    d.zones = Array.from({ length: 100 }, (_, i) => ({ id: `z${i}`, name: `Z${i}` }));
+    const w = fromJSON(d);
+    assert.deepEqual(w.cat.walk, ['cat_walk1']);
+    assert.ok(!('bogus' in w.cat) && !('sleep' in w.cat));
+    assert.equal(poseSprite(w, 'walk', 3), 'cat_walk1');
+    assert.equal(w.background, w.slots[0].key);
+    assert.equal(w.sprites[0].tags.length, 16);
+    assert.equal(w.zones.length, 64);
+    w.cat.walk = 'cat_walk1';
+    assert.equal(poseSprite(w, 'walk', 1), 'cat_walk1', 'a non-array walk never throws');
+    d.palette = Array.from({ length: 70 }, (_, i) => ({ key: String.fromCharCode(0x100 + i), name: 'c', hex: '#123456' }));
+    assert.throws(() => fromJSON(d), /up to 64/);
+  },
+
+  'edit: creators refuse past the limits a file is read with'() {
+    const w = fromJSON(STARTERS[0]);
+    for (let i = 0; i < 6; i++) assert.ok(addWalkStep(w, 'cat_walk1'));
+    assert.equal(w.cat.walk.length, 8);
+    assert.equal(addWalkStep(w, 'cat_walk1'), null, 'at most 8 walk steps');
+    while (w.sprites.length < MAX_SPRITES) assert.ok(newSprite(w));
+    assert.equal(newSprite(w), null);
+    assert.equal(addFrame(w, 'rock'), null);
+    assert.equal(setCat(w, 'tama'), true, 'a library cat with no extra poses still fits');
+    const v = fromJSON(STARTERS[0]);
+    v.meta.cats = { milo: { name: 'Milo', life: normLife({}), poses: { walk: Array(8).fill(Array(8).fill('wwwwwwww')) } } };
+    while (v.sprites.length < MAX_SPRITES) newSprite(v);
+    assert.equal(setCat(v, 'milo'), false, 'no room for its six more walk steps');
+    assert.equal(v.meta.catId, 'kedi');
+  },
+
+  'edit: resize moves favourite spots with the map'() {
+    const w = fromJSON(STARTERS[0]);
+    w.meta.life.favs = [{ x: 0, y: 0, s: 3 }, { x: 19, y: 19, s: 1 }];
+    w.meta.cats = { tama: { name: 'Tama', life: normLife({ favs: [{ x: 5, y: 5, s: 1 }] }) } };
+    resize(w, 40);
+    assert.deepEqual(w.meta.life.favs.map((f) => [f.x, f.y]), [[10, 10], [29, 29]]);
+    assert.deepEqual(w.meta.cats.tama.life.favs.map((f) => [f.x, f.y]), [[15, 15]]);
+    w.meta.life.favs.push({ x: 39, y: 0, s: 1 });
+    resize(w, 20);
+    assert.deepEqual(w.meta.life.favs.map((f) => [f.x, f.y]), [[0, 0], [19, 19]], 'off the map is dropped');
   },
 
   'qr: the matrix equals the old encoder\'s'() {

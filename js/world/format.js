@@ -2,13 +2,15 @@
 // the legacy Cat Garden format, and the normalisers for tags, colours and the cat's life record.
 // Pure: no DOM. Errors are thrown as plain sentences the UI can show as they are.
 
-import { CATS, CAT_KEYS, CAT_SLOT_NAMES } from '../content/catlib.js';
+import { CATS, CAT_KEYS, CAT_POSES, CAT_SLOT_NAMES } from '../content/catlib.js';
 import { normRecipe, starterRecipe } from './generator.js';
 
 export const T = 8;
 export const FORMAT = 'garden-cat', FORMAT_VERSION = 1, FILE_VERSION = 2;
 export const APP_NAME = 'Postcards from Kedi', APP_VERSION = '2.0';
 export const MAX_SPRITES = 256, MAX_FILE = 8 * 1024 * 1024;
+/** Limits a file is read with; the editors refuse to go past them so nothing is cut off on the next load. */
+export const MAX_SLOTS = 64, MAX_PALETTES = 64, MAX_TAGS = 16, MAX_FRAMES = 64, MAX_ZONES = 64, MAX_WALK = 8;
 export const GIFT_KINDS = ['leaf', 'feather', 'flower', 'pebble', 'stick', 'shell'];
 export const NEED_KEYS = ['energy', 'hunger', 'thirst', 'fun', 'love'];
 /** Needs of a cat that has no saved needs yet (the old engine's start values). */
@@ -16,9 +18,9 @@ export const NEEDS_DEFAULT = { energy: 85, hunger: 20, thirst: 25, fun: 70, love
 /** Cat spot tints, cycled for new spots. No violet. */
 export const ZONE_COLORS = ['#f0c040', '#5c7acc', '#e878ac', '#70c0a0', '#e27c28', '#8aa04a', '#9c362c', '#40b8d8'];
 
-/** Tags are lowercase words: spaces become "-", only [a-z0-9_:-], at most 32 characters. */
+/** Tags are lowercase words: spaces become "-", only [a-z0-9_:-], at most 32 characters; at most MAX_TAGS of them. */
 export const normTag = (t) => String(t).trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_:-]/g, '').slice(0, 32);
-export const cleanTags = (list) => [...new Set((Array.isArray(list) ? list : []).map(normTag).filter(Boolean))];
+export const cleanTags = (list) => [...new Set((Array.isArray(list) ? list : []).map(normTag).filter(Boolean))].slice(0, MAX_TAGS);
 /** "#abc" → "#aabbcc"; anything else that isn't "#rrggbb" → "#000000". */
 export const toHex6 = (h) => (/^#[0-9a-f]{6}$/i.test(h) ? h : /^#[0-9a-f]{3}$/i.test(h) ? '#' + h.slice(1).split('').map((c) => c + c).join('') : '#000000');
 const goodColors = (cs) => (Array.isArray(cs) ? cs : []).filter((c) => c && String(c.key).length === 1 && c.key !== '.' && /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(c.hex));
@@ -77,7 +79,7 @@ function normPoses(p) {
   const okRows = (r) => Array.isArray(r) && r.length && r.every((s) => typeof s === 'string');
   const out = {};
   Object.entries(p).forEach(([k, v]) => {
-    if (k === 'walk') { if (Array.isArray(v) && v.length && v.every(okRows)) out.walk = v.map((r) => r.slice(0, T).map(String)); }
+    if (k === 'walk') { if (Array.isArray(v) && v.length && v.every(okRows)) out.walk = v.slice(0, MAX_WALK).map((r) => r.slice(0, T).map(String)); }
     else if (okRows(v)) out[k] = v.slice(0, T).map(String);
   });
   return Object.keys(out).length ? out : null;
@@ -95,13 +97,25 @@ export function normCats(c, current) {
   return out;
 }
 
+/** world.cat: known pose keys (and the sleep bubble zzz) only, each a sprite id; walk a list of up to MAX_WALK ids (a single id is a one-step walk). */
+function normCatPoses(c) {
+  const out = {};
+  if (c && typeof c === 'object') [...CAT_POSES, 'zzz'].forEach((k) => {
+    const v = c[k];
+    if (k === 'walk') { const ids = (Array.isArray(v) ? v : [v]).filter((id) => typeof id === 'string' && id).slice(0, MAX_WALK); if (ids.length) out.walk = ids; }
+    else if (typeof v === 'string' && v) out[k] = v;
+  });
+  return out;
+}
+
 function syncPalettes(d, slots, fileHex, world) {
   const sameColors = (a, b) => slots.every(({ key }) => String(a[key] || '').toLowerCase() === String(b[key] || '').toLowerCase());
   const uniqueName = (base) => { let name = base, n = 2; while (world.palettes.some((p) => p.name === name)) name = `${base.slice(0, 20)} ${n++}`; return name; };
-  (Array.isArray(d.palettes) ? d.palettes : []).slice(0, 64).forEach((p) => {
+  (Array.isArray(d.palettes) ? d.palettes : []).slice(0, MAX_PALETTES).forEach((p) => {
     if (!p || !Array.isArray(p.colors)) return;
-    const cols = goodColors(p.colors), hex = {};
-    slots.forEach(({ key }) => { const c = cols.find((x) => x.key === key); hex[key] = c ? toHex6(c.hex) : fileHex[key]; });
+    const byKey = new Map(), hex = {};
+    goodColors(p.colors).forEach((c) => { if (!byKey.has(c.key)) byKey.set(c.key, c.hex); });
+    slots.forEach(({ key }) => { hex[key] = byKey.has(key) ? toHex6(byKey.get(key)) : fileHex[key]; });
     world.palettes.push({ id: newPaletteId(world), name: uniqueName(String(p.name || 'Palette').slice(0, 24)), hex });
   });
   const named = typeof d.activePalette === 'string' ? d.activePalette.slice(0, 24) : '';
@@ -134,23 +148,24 @@ export function fromJSON(d) {
   const slots = [], fileHex = {};
   cols.forEach((p) => {
     const key = String(p.key);
-    if (!(key in fileHex)) slots.push({ key, name: String(p.name || key).slice(0, 24) });
+    if (!Object.hasOwn(fileHex, key)) slots.push({ key, name: String(p.name || key).slice(0, 24) });
     fileHex[key] = toHex6(String(p.hex));
   });
   const m = d.meta && typeof d.meta === 'object' ? d.meta : {};
   const catId = CATS[m.catId] ? m.catId : 'kedi';
   /* every world has the four cat colour slots; a world from before they existed gets them from its cat's coat */
-  CAT_KEYS.forEach((k) => { if (!(k in fileHex)) { fileHex[k] = CATS[catId].coat[k]; slots.push({ key: k, name: CAT_SLOT_NAMES[k] }); } });
+  CAT_KEYS.forEach((k) => { if (!Object.hasOwn(fileHex, k)) { fileHex[k] = CATS[catId].coat[k]; slots.push({ key: k, name: CAT_SLOT_NAMES[k] }); } });
+  if (slots.length > MAX_SLOTS) throw new Error(`This file has ${slots.length} colors. ${APP_NAME} takes up to ${MAX_SLOTS}.`);
   const keys = new Set(slots.map((s) => s.key));
 
   const seen = new Set();
   const sprites = d.sprites.filter((s) => s && s.id && !seen.has(String(s.id)) && seen.add(String(s.id))).map((s) => {
     const wasFly = s.actor === 'butterfly', tags = cleanTags(s.tags);
-    if (wasFly && !tags.some((t) => ['fly', 'hop', 'walk'].includes(t))) tags.push('fly');
+    if (wasFly && !tags.some((t) => ['fly', 'hop', 'walk'].includes(t))) { if (tags.length >= MAX_TAGS) tags.pop(); tags.push('fly'); }
     return {
       id: String(s.id), name: String(s.name || s.id).slice(0, 24), px: rowsToPx(s.rows, keys),
       solid: !!s.solid, hidden: !!s.hidden, actor: wasFly ? 'creature' : (s.actor === 'cat' || s.actor === 'creature' ? s.actor : null),
-      frames: Array.isArray(s.frames) ? s.frames.map(String) : null, tags,
+      frames: Array.isArray(s.frames) ? s.frames.slice(0, MAX_FRAMES).map(String) : null, tags,
     };
   });
   const world = rebuildIndex({
@@ -159,9 +174,9 @@ export function fromJSON(d) {
       seed: Number.isFinite(m.seed) ? m.seed : null, catName: String(m.catName || 'Kedi').trim().slice(0, 24) || 'Kedi',
       life: normLife(m.life), catId, cats: normCats(m.cats, catId),
     },
-    width: W, height: H, background: d.background in fileHex ? d.background : slots[0].key,
+    width: W, height: H, background: typeof d.background === 'string' && Object.hasOwn(fileHex, d.background) ? d.background : slots[0].key,
     slots, palettes: [], activePalette: null, sprites,
-    cat: d.cat && typeof d.cat === 'object' ? JSON.parse(JSON.stringify(d.cat)) : {},
+    cat: normCatPoses(d.cat),
     zones: [], zoneMap: new Array(W * H).fill(null), map: new Array(W * H).fill(null), actors: [], recipe: null,
   });
 
@@ -180,7 +195,7 @@ export function fromJSON(d) {
     if (sp.actor) addActor(sp.id, x, y);       /* legacy v1: actor sprites sat in the map */
     else world.map[y * W + x] = sp.id;
   }
-  world.zones = (Array.isArray(d.zones) ? d.zones : []).filter((z) => z && z.id).map((z, i) => ({
+  world.zones = (Array.isArray(d.zones) ? d.zones : []).filter((z) => z && z.id).slice(0, MAX_ZONES).map((z, i) => ({
     id: String(z.id), name: String(z.name || z.id).slice(0, 32),
     color: /^#[0-9a-f]{6}$/i.test(z.color) && z.color.toLowerCase() !== '#b08cf0' ? z.color : ZONE_COLORS[i % ZONE_COLORS.length], tags: cleanTags(z.tags),
   }));

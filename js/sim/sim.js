@@ -48,8 +48,8 @@ function segDist(px, py, x0, y0, x1, y1) {
 
 /**
  * Start the simulation of a world (the in-memory shape of product.md section 10).
- * Mutates world.meta.life as the cat's life changes (bond, bowl, gifts, favourite spots); life() also
- * writes needs and the time.
+ * Mutates world.meta.life in place as the cat's life changes (bond, bowl, gifts, favourite spots); life() also
+ * writes needs and the time into it. The sim owns that object for the current cat: never replace it with a copy.
  * @param {object} world
  * @param {{now?:()=>number, random?:()=>number}} [opts] now: ms clock (local time of day); random: 0..1
  */
@@ -63,7 +63,7 @@ export function createSim(world, { now = () => Date.now(), random = Math.random 
   let phase = 'day', light = lightOf('day'), lightAt = -Infinity;
   let lastSaid = '', pendingSay = '', lastSaidAt = -Infinity, calledAt = -Infinity, petLog = [], treatLog = [];
   let strokeAcc = 0, brushAcc = 0, brushStrokes = 0, lastActivity = '', lastAsleep = -Infinity, greetPending = false;
-  let L = world.meta.life = normLife(world.meta.life);
+  let L = world.meta.life = normLife(world.meta.life), lifeCat = world.meta.catId;
   const needs = { ...L.needs };
   let cat = null;
 
@@ -265,6 +265,12 @@ export function createSim(world, { now = () => Date.now(), random = Math.random 
   }
 
   /* ---------- wishes ---------- */
+
+  function dropWish() {
+    if (!wish) return;
+    wish = null;
+    events.emit('wish', { kind: null });
+  }
 
   function fulfilWish() {
     const kind = wish.kind;
@@ -728,7 +734,10 @@ export function createSim(world, { now = () => Date.now(), random = Math.random 
     /** Call after any edit: re-reads tags, habitats and actors; a curious cat goes to sniff what is new. */
     worldChanged() {
       const resized = world.width !== W || world.height !== H;
-      if (world.meta.life !== L) { L = world.meta.life = normLife(world.meta.life); Object.assign(needs, L.needs); wish = null; }
+      if (world.meta.catId !== lifeCat) {           /* another cat moved in (a switch, or undoing one): take up its life */
+        lifeCat = world.meta.catId;
+        L = world.meta.life = normLife(world.meta.life); Object.assign(needs, L.needs); dropWish();
+      } else world.meta.life = L;                   /* same cat: the live record stays the truth */
       readWorld();
       const key = JSON.stringify(world.actors);
       if (resized || key !== actorsKey) {
@@ -744,16 +753,19 @@ export function createSim(world, { now = () => Date.now(), random = Math.random 
       if (items.treat && !openAt(items.treat.x, items.treat.y)) items.treat = null;
       if (!cat) return;
       for (let i = fresh.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [fresh[i], fresh[j]] = [fresh[j], fresh[i]]; }
+      if (resized) cat.novel = [];                  /* old cell numbers point elsewhere now */
       if (fresh.length) cat.novel = fresh.slice(0, 3);
       if (!open(cat.cell())) unstick();
       if (!cat.asleepNow) { cat.brain.interrupt(cat); stop(cat.body); }
     },
 
-    /** The meta.life record to persist (also written into world.meta.life). */
+    /**
+     * Bring the cat's life record up to date (needs, time) and return it. It is world.meta.life itself, updated
+     * in place, so `world.meta.life = sim.life()` is harmless and toJSON(world) saves it; copy it before keeping it.
+     * worldChanged() tells a cat switch by world.meta.catId, not by this object.
+     */
     life() {
-      const rec = lifeRecord(L, needs, now());
-      L.needs = { ...rec.needs }; L.at = rec.at;
-      return rec;
+      return Object.assign(L, lifeRecord(L, needs, now()));
     },
 
     /** Subscribe to an event; returns an off function. */

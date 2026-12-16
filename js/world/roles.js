@@ -6,6 +6,7 @@ import { bfs } from '../core/grid.js';
 import { cellsFor, hasTag, habitatOf, catActor, MOVE_TAGS, HABITAT_TAGS, CREATURE_TAGS } from './query.js';
 import { roleIds, MEADOW_ROLES } from './generator.js';
 import { catUses } from './edit.js';
+import { MAX_TAGS } from './format.js';
 
 /** Tags a role owns; changing role removes these and adds the new role's. */
 const ROLE_TAGS = ['home', 'nap', 'water', 'food', 'hide', 'toy', 'plant', ...CREATURE_TAGS];
@@ -72,6 +73,7 @@ export function applyRole(world, s, role, opts = {}) {
     s.actor = null;
     if (wasCreature) world.actors = world.actors.filter((a) => a.sprite !== s.id);
   }
+  s.tags = s.tags.slice(-MAX_TAGS);               /* the role's tags come last and are kept */
   return true;
 }
 

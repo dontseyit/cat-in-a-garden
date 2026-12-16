@@ -25,6 +25,8 @@ export const GEN_ROLES = [
 /** Water + forest + groves never take more than this % of the map. */
 export const MAP_CAP = 90;
 export const CREATURES_DEFAULT = 3, CREATURES_MAX = 30, SCARY_MAX = 10;
+/** Sprites one recipe role can pick. */
+export const MAX_PICKS = 64;
 /** Meadow roles a "plant" may be picked for (specks are ground detail). */
 export const MEADOW_ROLES = ['flower', 'grass', 'rock'];
 
@@ -42,7 +44,7 @@ export const clusterWord = (v) => (v <= 15 ? 'Scattered' : v <= 40 ? 'Loose patc
 export function normRecipe(saved) {
   saved = saved && typeof saved === 'object' ? saved : {};
   const r = {};
-  GEN_ROLES.forEach(({ key }) => { const v = saved[key]; r[key] = Array.isArray(v) ? v.slice(0, 64).map(String) : []; });
+  GEN_ROLES.forEach(({ key }) => { const v = saved[key]; r[key] = Array.isArray(v) ? v.slice(0, MAX_PICKS).map(String) : []; });
   const n = Number(saved.creatureCount), sc = Number(saved.scaryCount);
   r.creatureCount = Number.isFinite(n) ? clamp(Math.round(n), 0, CREATURES_MAX) : CREATURES_DEFAULT;
   r.scaryCount = Number.isFinite(sc) ? clamp(Math.round(sc), 0, SCARY_MAX) : 0;

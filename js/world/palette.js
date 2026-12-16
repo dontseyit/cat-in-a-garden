@@ -2,7 +2,7 @@
 // Pure: mutates the world in place, no DOM. Slot keys w m e h (the cat's coat) and the background are reserved.
 
 import { CAT_KEYS } from '../content/catlib.js';
-import { activePalette, newPaletteId, toHex6 } from './format.js';
+import { activePalette, newPaletteId, toHex6, MAX_SLOTS, MAX_PALETTES } from './format.js';
 import { uniqueIn } from './edit.js';
 
 export { activePalette, toHex6 };
@@ -27,10 +27,10 @@ export function freeKey(world) {
 
 /**
  * Add a slot named "Color N" to every palette, starting from the colour of slot `from` (or white).
- * @returns {string|null} the new key
+ * @returns {string|null} the new key, null when MAX_SLOTS is reached or no key is free
  */
 export function addSlot(world, from = null) {
-  const key = freeKey(world); if (!key) return null;
+  const key = world.slots.length < MAX_SLOTS ? freeKey(world) : null; if (!key) return null;
   let n = world.slots.length + 1; while (world.slots.some((s) => s.name === `Color ${n}`)) n++;
   world.slots.push({ key, name: `Color ${n}` });
   const act = activePalette(world), start = (from && act.hex[from]) || '#ffffff';
@@ -73,8 +73,9 @@ export function usePalette(world, id) {
   world.slots.forEach(({ key }) => { if (!(key in p.hex)) p.hex[key] = MISSING; });
   return true;
 }
-/** A copy of the active palette, placed after it and made active. */
+/** A copy of the active palette, placed after it and made active. @returns {Object|null} null at MAX_PALETTES */
 export function duplicatePalette(world, rnd = Math.random) {
+  if (world.palettes.length >= MAX_PALETTES) return null;
   const a = activePalette(world);
   const p = { id: newPaletteId(world), name: uniqueIn(palNameTaken(world), a.name, 24, rnd), hex: { ...a.hex } };
   world.palettes.splice(world.palettes.indexOf(a) + 1, 0, p);

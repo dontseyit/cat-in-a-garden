@@ -374,9 +374,11 @@ const stalk = {
     const d = Math.max(Math.abs(f.x - body.x), Math.abs(f.y - body.y));
     if (d <= TOY.featherReach) {
       if (r.wiggle < TOY.wiggle) { stop(body); r.wiggle += dt; body.pose = 'crouch'; return 'running'; }
-      r.wiggle = 0; r.pounce = TOY.pounce; body.pose = 'pounce';
+      r.wiggle = 0; r.pounce = TOY.pounce;
       const fi = Math.floor(f.y) * ctx.w + Math.floor(f.x);
-      if (ctx.open(fi) && fi !== ctx.cell()) ctx.walkTo(fi, 'dash'); else stop(body);
+      /* the lunge starts moving this step: a step without walk() stops the body and drops the route */
+      if (ctx.open(fi) && fi !== ctx.cell() && ctx.walkTo(fi, 'dash')) ctx.walk(dt, {}); else stop(body);
+      body.pose = 'pounce';
       ctx.needs.fun = Math.min(100, ctx.needs.fun + GAIN.featherPounce);
       ctx.needs.energy = Math.max(0, ctx.needs.energy - GAIN.featherEnergy);
       ctx.feel(EMOTION.push.play);
