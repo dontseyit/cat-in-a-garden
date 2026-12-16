@@ -737,6 +737,21 @@ details.psec:not([open]) { gap: 0; }
 .sharepick button[aria-selected="true"] { background: var(--text); color: var(--on-accent); }
 .shareview { display: flex; justify-content: center; background: #0e0e12; border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
 .shareview img { width: auto; max-width: 100%; max-height: min(52vh, 460px); border-radius: 6px; }
+.visitbar { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; }
+.visitbar[hidden] { display: none; }
+.visitwho { margin: 0; min-width: 0; display: flex; flex-direction: column; line-height: 1.2; }
+.visitwho b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-visit] .worldpick, body[data-visit] .history, body[data-visit] .menuwrap,
+body[data-visit] #tabMap, body[data-visit] #tabSprite, body[data-visit] .narrow-note { display: none; }
+@media (max-width: 899px) {
+  body[data-visit] .modes { display: none; }
+  body[data-visit] #main { padding-bottom: 0; }
+  body[data-visit] .appbar { height: auto; flex-wrap: wrap; row-gap: 10px; padding-block: 10px; }
+  body[data-visit] .baractions { display: none; }
+  .visitbar { display: contents; }
+  .visitwho { flex: 1 1 60%; }
+  .visitbar .btn { flex: 1 1 40%; justify-content: center; }
+}
 #shareNote, #qrNote { margin: 0; color: var(--muted); font-size: 14px; }
 #qrSheet .field { flex: none; }
 #qrText { font-size: 16px; }  /* any smaller and iOS zooms the page when the box takes focus */
@@ -789,6 +804,11 @@ button.avatar:hover { outline: 2px solid var(--line); outline-offset: 2px; }
           <button class="btn" id="saveAsBtn" type="button" title="Keep a copy of this world as it is now, under a new name"><svg class="sico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 4.5h10l3 3v12h-13z"></path><path d="M8.5 4.5v4h6v-4M8.5 19.5v-5h7v5"></path></svg>Save a copy</button>
         </div>
       </div>
+    </div>
+    <div class="visitbar" id="visitBar" hidden>
+      <p class="visitwho"><span class="wblabel">Visiting</span><b id="visitWho"></b></p>
+      <button class="btn primary" id="visitKeep" type="button" title="Keep this world in Your worlds, to play in and change">Keep a copy</button>
+      <button class="btn" id="visitBack" type="button">Back to my worlds</button>
     </div>
     <div class="baractions">
       <div class="history" role="group" aria-label="History"><button class="btn icon" id="undoBtn" type="button" disabled aria-label="Undo" title="Undo (Ctrl+Z)"><svg class="ico" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M3 1h1v1h-1zM2 2h2v1h-2zM1 3h3v1h-3zM0 4h10v1h-10zM0 5h11v1h-11zM1 6h3v1h-3zM9 6h3v1h-3zM2 7h2v1h-2zM10 7h2v1h-2zM3 8h1v1h-1zM10 8h2v1h-2zM9 9h3v1h-3zM3 10h8v1h-8zM3 11h7v1h-7z"/></svg></button><button class="btn icon" id="redoBtn" type="button" disabled aria-label="Redo" title="Redo (Ctrl+Shift+Z)"><svg class="ico" viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M8 1h1v1h-1zM8 2h2v1h-2zM8 3h3v1h-3zM2 4h10v1h-10zM1 5h11v1h-11zM0 6h3v1h-3zM8 6h3v1h-3zM0 7h2v1h-2zM8 7h2v1h-2zM0 8h2v1h-2zM8 8h1v1h-1zM0 9h3v1h-3zM1 10h8v1h-8zM2 11h7v1h-7z"/></svg></button></div>
@@ -1152,6 +1172,7 @@ button.avatar:hover { outline: 2px solid var(--line); outline-offset: 2px; }
     <p id="shareNote" aria-live="polite"></p>
     <div class="row">
       <button class="btn primary" id="savePng" type="button">Save postcard</button>
+      <button class="btn" id="copyLink" type="button" title="A link that opens this world, so anyone can visit and play. The world travels inside the link.">Copy link</button>
       <button class="btn primary" id="recClip" type="button" hidden>Record 4 seconds</button>
       <button class="btn primary" id="saveGif" type="button" hidden>Save clip</button>
       <button class="btn" id="closeSheet" type="button">Done</button>
@@ -1953,12 +1974,14 @@ let palettes = [], activePal = null;
 /* Worlds: the list (id, name, when last edited) and which one is open. worldCache holds each world's saved text,
    so worlds still work for the visit when the browser won't store them; undoBy keeps each world's undo history. */
 let worlds = { active: null, list: [] };
+/* A world opened from a link, to play in: set while it's on screen, and nothing of it saves unless you keep a copy */
+let visiting = null;
 const worldCache = new Map(), undoBy = new Map(), thumbCache = new Map();
 /* Everything a load or an edit can change, so Undo and Redo also cover Import and Start over */
 const snapshot = () => JSON.stringify({ map, actors, zones, zoneMap, meta, sprites, palette, palettes, activePal, BG, selected, catCfg, W, H });
 /* The world you're in saves itself: after each change, when the page is hidden and before switching worlds */
 function saveDraft() {
-  if ($("#main").hidden || !worlds.active) return;
+  if (visiting || $("#main").hidden || !worlds.active) return;
   const str = JSON.stringify(worldObject()), e = worldEntry(worlds.active);
   if (str === worldCache.get(worlds.active) && e && e.name === (meta.name || "Untitled world")) return;
   writeWorld(worlds.active, str);
@@ -4092,6 +4115,11 @@ function setHand(h) {
   $("#treatHint").hidden = !treatArmed;
   if (h !== "feather" && sim) sim.feather = null;
   if (h !== "treat") hoverTile = null;
+  showHandHint();
+  mapC.style.cursor = h === "treat" ? "copy" : h === "feather" || h === "brush" ? "none" : "default";
+  if (!rafId) drawGarden();
+}
+function showHandHint() {
   const n = meta.catName;
   $("#handHint").textContent = {
     pet: `Tap ${n} to pet. Tap the ground to call ${n}. Tap the bowl to fill it, and a gift to keep it.`,
@@ -4099,9 +4127,7 @@ function setHand(h) {
     feather: `Move the feather around the garden and let ${n} chase it. On a touch screen, drag it.`,
     ball: `Tap the ground to toss the ball. ${n} bats it around.`,
     brush: `Brush ${n} by dragging across the cat, gently.`,
-  }[h];
-  mapC.style.cursor = h === "treat" ? "copy" : h === "feather" || h === "brush" ? "none" : "default";
-  if (!rafId) drawGarden();
+  }[hand];
 }
 function setTreat(on) { setHand(on ? "treat" : "pet"); }
 document.querySelectorAll(".hands .hand").forEach(b => { b.onclick = () => setHand(hand === b.dataset.hand && b.dataset.hand !== "pet" ? "pet" : b.dataset.hand); });
@@ -5246,7 +5272,7 @@ function syncShare(state) {
   $("#recClip").textContent = busy ? (state === "making" ? "Making the GIF…" : `Recording… ${Math.ceil(clip.left * CLIP.ms / 1000)} s`) : ready ? "Record again" : "Record 4 seconds";
   const n = meta.catName || "Kedi";
   $("#shareNote").textContent = post
-    ? `${n} and its world in one picture. Save it, or press and hold it (right-click on a computer) to copy it.`
+    ? `${n} and its world in one picture. Save it, or press and hold it (right-click on a computer) to copy it. Copy link lets anyone visit ${n} and play.`
     : busy ? `Recording ${n}, close up. Keep this open for 4 seconds.`
     : ready ? `${n}'s clip loops for ever. Save it, or record again.`
     : `Records 4 seconds of ${n}, close up, as a looping GIF.`;
@@ -5256,6 +5282,7 @@ function syncShare(state) {
 }
 function showShare(mode) {
   shareMode = mode;
+  $("#copyLink").textContent = "Copy link";
   if (mode === "postcard") $("#saveImg").src = postcardCanvas().toDataURL("image/png");
   else if (!(clip && clip.url)) {
     const c = clipCanvas(), now = performance.now();
@@ -5278,6 +5305,184 @@ $("#recClip").onclick = recordClip;
 $("#saveGif").onclick = () => { if (clip && clip.blob) saveFile(`${fileStem()}-clip.gif`, clip.blob, "image/gif"); };
 $("#closeSheet").onclick = () => { $("#saveSheet").hidden = true; };
 new MutationObserver(() => { if ($("#saveSheet").hidden) stopClip(); }).observe($("#saveSheet"), { attributes: true, attributeFilter: ["hidden"] });
+
+/* ---------- world links: a whole world in the address, after the # ----------
+   A link names the starter world it grew from and carries only what differs: new or changed sprites, the map,
+   the cat spots, the colors and the cat. Browsers never send the part after # anywhere, so the world travels
+   in the link itself and nothing is uploaded. A link is untrusted: it is capped in size, rebuilt into the
+   file layout and read by fromJSON like any garden file. Map cells are one character each: CELL0 + sprite index. */
+const LINK_VERSION = 1, LINK_MAX = 64 * 1024, LINK_MAX_TEXT = 1024 * 1024, CELL0 = 48;
+const SITE = "https://dontseyit.github.io/cat-in-a-garden/";
+const spriteRows = rows => (Array.isArray(rows) ? rows : []).map(r => String(r).padEnd(T, ".").slice(0, T)).join("").padEnd(T * T, ".").slice(0, T * T);
+/* What fromJSON keeps of a sprite, its drawing aside, as one comparable string */
+const spriteHead = s => JSON.stringify([String(s.id), String(s.name || s.id).slice(0, 24), !!s.solid, !!s.hidden,
+  s.actor === "cat" || s.actor === "creature" ? s.actor : null, Array.isArray(s.frames) ? s.frames.map(String) : null, cleanTags(s.tags)]);
+/* The cat's pose sprites, by id, with the drawing the cat library gives them */
+function catPoseRows(cfg, catId) {
+  const out = new Map(), id = CATS[catId] ? catId : "kedi";
+  CAT_POSES.forEach(pose => {
+    const ids = [].concat((cfg && cfg[pose]) || []);
+    catRows(id, pose).forEach((rows, i) => { if (typeof ids[i] === "string") out.set(ids[i], spriteRows(rows)); });
+  });
+  return out;
+}
+const palCode = cols => cols.map(c => c.key + String(c.hex).slice(1).toLowerCase()).join("");
+/* A starter's colors under a palette name, so a link can leave out colors its starter already has */
+const basePalette = (st, name) => (st.palettes || []).find(q => q.name === name && Array.isArray(q.colors))?.colors || st.palette;
+function linkPayload(d) {
+  const poses = catPoseRows(d.cat, d.meta.catId);
+  const same = (s, b) => spriteHead(s) === spriteHead(b) && spriteRows(s.rows) === (poses.has(s.id) ? poses.get(s.id) : spriteRows(b.rows));
+  const match = (st, s) => { const i = st.sprites.findIndex(b => b.id === s.id); return i >= 0 && same(s, st.sprites[i]) ? i : -1; };
+  let b = -1, best = 0;
+  STARTERS.forEach((st, i) => { const n = d.sprites.filter(s => match(st, s) >= 0).length; if (n > best) { best = n; b = i; } });
+  const base = STARTERS[b], bs = base ? base.sprites : [];
+  const list = d.sprites.map(s => {
+    const i = base ? match(base, s) : -1;
+    return i >= 0 ? i : [s.id, s.name, (s.solid ? 1 : 0) | (s.hidden ? 2 : 0), s.actor || 0, s.frames || 0, s.tags || 0, spriteRows(s.rows)];
+  });
+  const ids = d.sprites.map(s => s.id), zoneIds = d.zones.map(z => z.id);
+  const cells = (grid, names) => grid.flat().map(v => { const i = v == null ? -1 : names.indexOf(v); return i < 0 ? "." : String.fromCharCode(CELL0 + i); }).join("");
+  const zoneList = zs => zs.map(z => [z.id, z.name, z.color, z.tags]);
+  const p = { v: LINK_VERSION, b, n: d.meta.name, c: d.meta.catName, k: d.meta.catId,
+    w: d.width, h: d.height, m: cells(d.map, ids), a: d.actors.map(a => [ids.indexOf(a.sprite), a.x, a.y]) };
+  const traits = (d.meta.life || {}).traits, colors = palCode(d.palette);
+  if (!CATS[d.meta.catId] || JSON.stringify(traits) !== JSON.stringify(CATS[d.meta.catId].traits)) p.t = traits;
+  if (d.meta.note) p.o = d.meta.note;
+  if (d.activePalette) p.pn = d.activePalette;
+  if (!base || colors !== palCode(basePalette(base, d.activePalette))) p.p = colors;
+  if (!base || d.background !== base.background) p.bg = d.background;
+  if (list.length !== bs.length || list.some((e, i) => e !== i)) p.s = list;
+  if (!base || JSON.stringify(d.cat) !== JSON.stringify(base.cat)) p.q = d.cat;
+  if (!base || JSON.stringify(zoneList(d.zones)) !== JSON.stringify(zoneList(base.zones || []))) p.z = zoneList(d.zones);
+  const zm = cells(d.zoneMap, zoneIds);
+  if (/[^.]/.test(zm)) p.zm = zm;
+  return p;
+}
+/* A link's payload back into the file layout, for fromJSON to check and open */
+function linkWorld(p) {
+  const bad = () => new Error("This link doesn't hold a world this version can open.");
+  if (!p || typeof p !== "object" || p.v !== LINK_VERSION) throw bad();
+  const base = p.b === -1 ? null : STARTERS[p.b];
+  if (base === undefined) throw bad();
+  const w = p.w | 0, h = p.h | 0;
+  if (w < 4 || h < 4 || w > 64 || h > 64 || typeof p.m !== "string" || (p.p !== undefined && typeof p.p !== "string") || (!base && typeof p.p !== "string")) throw bad();
+  const cfg = p.q && typeof p.q === "object" ? p.q : base ? base.cat : {};
+  const catId = CATS[p.k] ? p.k : "kedi", poses = catPoseRows(cfg, catId), bs = base ? base.sprites : [];
+  const list = p.s === undefined ? bs.map((_, i) => i) : p.s;
+  if (!Array.isArray(list) || list.length > MAX_SPRITES) throw bad();
+  const toRows = str => Array.from({ length: T }, (_, y) => String(str).slice(y * T, y * T + T));
+  const sprites = list.map(e => {
+    if (Number.isInteger(e)) {
+      const s = bs[e];
+      if (!s) throw bad();
+      return poses.has(s.id) ? { ...s, rows: toRows(poses.get(s.id)) } : s;
+    }
+    if (!Array.isArray(e)) throw bad();
+    const [id, name, flags, actor, frames, tags, rows] = e;
+    return { id, name, solid: !!(flags & 1), hidden: !!(flags & 2), actor: actor || null,
+      frames: Array.isArray(frames) ? frames : null, tags: Array.isArray(tags) ? tags : [], rows: toRows(rows || "") };
+  });
+  const ids = sprites.map(s => String(s.id));
+  const zones = Array.isArray(p.z) ? p.z.filter(Array.isArray).map(([id, name, color, tags]) => ({ id, name, color, tags })) : base ? base.zones || [] : [];
+  const grid = (str, names) => Array.from({ length: h }, (_, y) => Array.from({ length: w }, (_, x) => names[str.charCodeAt(y * w + x) - CELL0] ?? null));
+  const named = new Map((base ? base.palette : []).map(c => [c.key, c.name]));
+  const colors = typeof p.p === "string" ? p.p : palCode(basePalette(base, p.pn));
+  const palette = (colors.match(/.{7}/g) || []).slice(0, 64).map(c => ({ key: c[0], name: named.get(c[0]) || CAT_SLOT_NAMES[c[0]] || c[0], hex: "#" + c.slice(1) }));
+  return {
+    format: FORMAT, version: FORMAT_VERSION, tileSize: T, width: w, height: h,
+    meta: { name: p.n, note: p.o, catName: p.c, catId, life: { traits: p.t && typeof p.t === "object" ? p.t : CATS[catId].traits } },
+    background: typeof p.bg === "string" ? p.bg : base ? base.background : "",
+    palette, sprites, cat: cfg, zones,
+    zoneMap: grid(typeof p.zm === "string" ? p.zm : "", zones.map(z => String(z.id))),
+    actors: (Array.isArray(p.a) ? p.a : []).filter(Array.isArray).slice(0, w * h).map(([i, x, y]) => ({ sprite: ids[i], x, y })),
+    map: grid(p.m, ids),
+    palettes: base ? base.palettes : [], activePalette: typeof p.pn === "string" ? p.pn : "", recipe: base ? base.recipe : undefined,
+  };
+}
+const b64url = bytes => {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+};
+const squeeze = (bytes, how) => new Response(new Blob([bytes]).stream().pipeThrough(how)).arrayBuffer();
+async function worldLink(d = worldObject()) {
+  const packed = new Uint8Array(await squeeze(new TextEncoder().encode(JSON.stringify(linkPayload(d))), new CompressionStream("deflate-raw")));
+  const here = /^https?:$/.test(location.protocol) && !window.claude ? location.origin + location.pathname : SITE;
+  return `${here}#w=${b64url(packed)}`;
+}
+/* The world in a link's code, unpacked with a cap so a link can't unfold into something huge */
+async function readLink(code) {
+  if (code.length > LINK_MAX) throw new Error("This link is too long to be a world.");
+  const bytes = Uint8Array.from(atob(code.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader(), parts = [];
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > LINK_MAX_TEXT) { reader.cancel(); throw new Error("This link holds more than a world."); }
+    parts.push(value);
+  }
+  return linkWorld(JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer())));
+}
+const linkCode = () => { const m = /^#w=([A-Za-z0-9_-]+)$/.exec(location.hash); return m ? m[1] : null; };
+const dropHash = () => history.replaceState(null, "", location.pathname + location.search);
+$("#copyLink").onclick = async () => {
+  let url;
+  try { url = await worldLink(); } catch (_) { toast("This browser can't make world links."); return; }
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { await navigator.share({ title: `${meta.catName} in ${meta.name || "a garden"}`, url }); return; }
+    catch (err) { if (err && err.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); $("#copyLink").textContent = "Link copied"; }
+  catch (_) { window.prompt("Copy this link:", url); }
+};
+
+/* ----- visiting: a world from a link, to play in. Your own worlds stay as they are; Keep a copy adds this one. ----- */
+let newcomer = false;  /* true when this browser had no worlds before the link opened, so leaving grows your own */
+async function visitFromHash() {
+  const code = linkCode();
+  if (!code) return;
+  let d;
+  try { d = await readLink(code); }
+  catch (_) { newcomer = false; dropHash(); toast("This link doesn't open a world. It may have been cut short when it was copied."); return; }
+  if (!visiting) { holdWorld(); visiting = { newcomer }; }
+  newcomer = false;
+  if (treatArmed) setTreat(false);
+  document.querySelectorAll(".sheet:not([hidden])").forEach(sh => { sh.hidden = true; });
+  closeMenu(); closeWorlds();
+  try { start(d, false); }
+  catch (err) { endVisit(); openWorld(worlds.active, { save: false }); toast(err && err.message ? err.message : "That world couldn't be opened."); return; }
+  document.body.dataset.visit = "";
+  $("#visitBar").hidden = false;
+  $("#catPick").closest(".psec").hidden = true;
+  $("#catName").readOnly = true;
+  $("#visitWho").textContent = `${meta.catName} in ${meta.name || "a garden"}`;
+  $("#visitBack").textContent = visiting.newcomer ? "Grow your own" : "Back to my worlds";
+  resizeMap();
+}
+function endVisit() {
+  visiting = null; newcomer = false;
+  delete document.body.dataset.visit;
+  $("#visitBar").hidden = true;
+  $("#catPick").closest(".psec").hidden = false;
+  $("#catName").readOnly = false;
+  dropHash();
+}
+function leaveVisit(keep) {
+  if (!visiting) return;
+  let id = worlds.active;
+  if (keep) {
+    try { id = addWorldFrom(worldObject()); saveIndex(); }
+    catch (err) { toast(err && err.message ? err.message : NO_ROOM); return; }
+  }
+  const first = visiting.newcomer;
+  endVisit();
+  openWorld(id, { save: false });
+  toast(keep ? `${meta.name} is in Your worlds now.` : first ? `This garden is yours, and so is ${meta.catName}.` : `Back in ${meta.name || "your world"}.`);
+  if (first && !prefs.tour) setTimeout(() => { if (!document.querySelector(".sheet:not([hidden])")) openGuide(0); }, 900);
+}
+$("#visitKeep").onclick = () => leaveVisit(true);
+$("#visitBack").onclick = () => leaveVisit(false);
 
 /* ---------- QR codes: any text, as a little garden with the cat in the middle ----------
    Byte mode at error-correction level H, so there is room to lay the cat over the middle. The tiles come from the starter worlds. */
@@ -5497,7 +5702,7 @@ function refreshMeta() {
   $("#gardenNote").hidden = !meta.note;
   $("#worldSeed").textContent = meta.seed != null ? `Seed of this map: ${meta.seed}` : "";
   document.querySelectorAll(".cn").forEach(e => { e.textContent = meta.catName; });
-  syncSizeButtons(); drawCatPick();
+  showHandHint(); syncSizeButtons(); drawCatPick();
 }
 let metaArmed = true;
 [["worldName", "name", 60], ["worldNote", "note", 280], ["catName", "catName", 24]].forEach(([id, key, max]) => {
@@ -5523,7 +5728,7 @@ let metaArmed = true;
 /* ---------- modes: Garden (watch and play), Build (map) and Draw (sprites) ---------- */
 const NARROW = 720;
 function setView(v) {
-  if (window.innerWidth < NARROW) v = "garden";
+  if (window.innerWidth < NARROW || visiting) v = "garden";
   view = v;
   const g = v === "garden", m = v === "map", sp = v === "sprite";
   [["tabGarden", "garden"], ["tabMap", "map"], ["tabSprite", "sprite"]].forEach(([id, k]) => $("#" + id).setAttribute("aria-selected", String(v === k)));
@@ -5971,6 +6176,7 @@ document.querySelectorAll(".tip button").forEach(b => {
 drawTitle();
 showTips();
 if (!store.ok) warnStorage();
+newcomer = !store.get(KEYS.worlds) && !!linkCode();
 {
   const idx = store.get(KEYS.worlds);
   let opened = false;
@@ -6012,8 +6218,10 @@ if (!store.ok) warnStorage();
   if (!prefs.kedi) { prefs.kedi = true; savePrefs(); }
   setHand("pet");
   /* A first visit opens the guide once the garden has had a moment to come alive behind it */
-  if (!prefs.tour && !prefs.intro) setTimeout(() => { if (!document.querySelector(".sheet:not([hidden])")) openGuide(0); }, 900);
+  if (!prefs.tour && !prefs.intro && !linkCode()) setTimeout(() => { if (!document.querySelector(".sheet:not([hidden])") && !visiting) openGuide(0); }, 900);
 }
+visitFromHash();
+window.addEventListener("hashchange", visitFromHash);
 })();
 
 </script>
