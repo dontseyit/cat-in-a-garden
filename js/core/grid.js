@@ -9,14 +9,15 @@ export const toXY = (w, i) => [i % w, Math.floor(i / w)];
 export const inGrid = (w, h, x, y) => x >= 0 && y >= 0 && x < w && y < h;
 
 /**
- * Breadth-first search over 4-neighbours.
+ * Breadth-first search over 4-neighbours (or 8 with dirs = N8).
  * @param {number} w @param {number} h
  * @param {number|number[]} starts start index or indices
  * @param {(i:number)=>boolean} passable may a cell be entered (starts are always entered)
  * @param {number} [limit=Infinity] stop expanding beyond this distance
+ * @param {number[][]} [dirs=N4] neighbour offsets
  * @returns {{dist:Int32Array, prev:Int32Array, order:number[]}} dist -1 = unreached
  */
-export function bfs(w, h, starts, passable, limit = Infinity) {
+export function bfs(w, h, starts, passable, limit = Infinity, dirs = N4) {
   const n = w * h;
   const dist = new Int32Array(n).fill(-1);
   const prev = new Int32Array(n).fill(-1);
@@ -31,7 +32,7 @@ export function bfs(w, h, starts, passable, limit = Infinity) {
     order.push(i);
     if (dist[i] >= limit) continue;
     const x = i % w, y = (i - x) / w;
-    for (const [dx, dy] of N4) {
+    for (const [dx, dy] of dirs) {
       const nx = x + dx, ny = y + dy;
       if (!inGrid(w, h, nx, ny)) continue;
       const j = ny * w + nx;
