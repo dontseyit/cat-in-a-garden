@@ -11,7 +11,8 @@ export const BEAT = 0.4;
 export const NEED_KEYS = ['energy', 'hunger', 'thirst', 'fun', 'love'];
 
 /** Need drift, per minute. Targets (product.md 6.1): hunger 0→75 in ~20 min, thirst 0→75 in ~12 min,
- *  awake 6–10 min, nap 2–4 min, fun 70→25 in ~6 min, love 65→25 in ~10 min. */
+ *  awake 6–10 min, nap 2–4 min, fun 70→25 in ~5 min of drain (~10 idle min with its own pastimes, so a play or
+ *  pets wish comes within ~8–12 idle minutes), love 65→25 in ~10 min. */
 export const RATE = {
   hunger: 3.75,          // per min, while the world has food (or a treat is down)
   thirst: 6.25,          // per min, while the world has water
@@ -22,7 +23,7 @@ export const RATE = {
   napNight: 0.55,        // nap gain multiplier at night: night sleep is long
   energyLoaf: 6.5,       // per min gained while loafing (net +1.5 over idle drain)
   nightDrain: 1.5,       // energy drain multiplier at night
-  fun: 7,                // per min awake, × (0.7 + playful × 0.6)
+  fun: 8,                // per min awake, × (0.7 + playful × 0.6)
   funAsleep: 1.3,        // per min asleep
   love: 3.7,             // per min awake, × (0.6 + affectionate × 0.8)
   loveAsleep: 1.6,       // per min asleep
@@ -31,12 +32,12 @@ export const RATE = {
 /** Need gains from activities, per second or per event. */
 export const GAIN = {
   wanderTile: 0.02,      // fun per tile walked while wandering (pastimes only slow boredom; play with you cures it)
-  zoomies: 2,            // fun per second dashing
-  toy: 2,                // fun per second batting a toy plant
-  fish: 1.2,             // fun per second fishing
-  watch: 0.4,            // fun per second watching a creature
-  sniffNew: 4,           // fun for sniffing something new
-  creaturePounce: 6,     // fun for pouncing at a creature
+  zoomies: 0.2,          // fun per second dashing
+  toy: 0.1,              // fun per second batting a toy plant
+  fish: 0.06,            // fun per second fishing
+  watch: 0.04,           // fun per second watching a creature
+  sniffNew: 0.6,         // fun for sniffing something new
+  creaturePounce: 0.4,   // fun for pouncing at a creature
   featherPounce: 9,      // fun per feather pounce
   featherEnergy: 1.2,    // energy spent per feather pounce
   ballBat: 8,            // fun per ball bat
