@@ -3,7 +3,6 @@
 // waves the feather. Cursors are pixel glyphs; a small tag names what a click would do. Keys 1-5, Esc, F, P, R, C.
 
 import { GIFT_NAMES } from '../content/lines.js';
-import { ICONS } from '../content/icons.js';
 import { glyphCursor } from './glyph.js';
 import { TOOLS } from './shell.js';
 
@@ -39,12 +38,12 @@ export function createInput(app, shell, sheet) {
       return { kind, cursor: glyphCursor('target'), tag: sp ? `Shoo the ${sp.name.toLowerCase()}` : 'Shoo it' };
     }
     if (kind === 'food' && tool !== 'treat' && tool !== 'ball') {
-      return { kind, cursor: glyphCursor('bowl', 4, 5), tag: s.cat.bowl >= 99.5 ? 'The bowl is full' : 'Fill the bowl' };
+      return { kind, cursor: glyphCursor('bowl', 6, 7), tag: s.cat.bowl >= 99.5 ? 'The bowl is full' : 'Fill the bowl' };
     }
-    if (tool === 'pet') return kind === 'cat' ? { kind, cursor: glyphCursor('pet', 3, 1), tag: '' } : { kind, cursor: glyphCursor('target'), tag: `Call ${name}` };
-    if (tool === 'treat') return { kind, cursor: glyphCursor(ICONS.treat), tag: '' };
-    if (tool === 'ball') return { kind, cursor: glyphCursor(ICONS.ball), tag: '' };
-    if (tool === 'brush') return { kind, cursor: glyphCursor(ICONS.brush, 4, 6), tag: kind === 'cat' ? '' : `Drag across ${name}` };
+    if (tool === 'pet') return kind === 'cat' ? { kind, cursor: glyphCursor('pet', 6, 7), tag: '' } : { kind, cursor: glyphCursor('target'), tag: `Call ${name}` };
+    if (tool === 'treat') return { kind, cursor: glyphCursor('treat', 6, 6), tag: '' };
+    if (tool === 'ball') return { kind, cursor: glyphCursor('ball', 6, 6), tag: '' };
+    if (tool === 'brush') return { kind, cursor: glyphCursor('brush', 1, 10), tag: kind === 'cat' ? '' : `Drag across ${name}` };
     return { kind, cursor: 'none', tag: '' };      /* feather: the world draws it */
   }
 

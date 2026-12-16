@@ -161,8 +161,12 @@ export function createShell(app) {
     }));
   }
 
-  function toggleCard(open = card.hidden) {
-    card.hidden = !open;
+  /* on a phone the gauges and bond stay in view under the world; opening adds the rest */
+  let cardOpen = false;
+  function toggleCard(open = !cardOpen) {
+    cardOpen = open;
+    card.hidden = !open && !isPhone();
+    card.classList.toggle('is-open', open);
     toggle.setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('has-card', open);
     if (!open) { $('[data-rename-form]').hidden = true; }
@@ -173,7 +177,7 @@ export function createShell(app) {
     const kind = app.sim?.cat?.wish?.kind || null;
     document.querySelectorAll('[data-wish-dot]').forEach((d) => {
       const k = d.dataset.wishDot;
-      d.hidden = !(k === kind || (k === 'food-head' && kind === 'food' && card.hidden));
+      d.hidden = !(k === kind || (k === 'food-head' && kind === 'food' && !cardOpen));
     });
   }
 
@@ -243,7 +247,8 @@ export function createShell(app) {
   app.onSim('say', ({ text }) => say(text));
   app.onSim('mood', canvasLabel);
   app.onSim('activity', canvasLabel);
-  addEventListener('resize', () => { layout(); moveBar(); });
+  addEventListener('resize', () => { layout(); moveBar(); toggleCard(cardOpen); });
+  toggleCard(false);
 
   let slow = 0;
   return {

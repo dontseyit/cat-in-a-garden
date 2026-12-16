@@ -1,5 +1,6 @@
 // The postcard (product.md 9): one 1080×1350 face on paper with a ruled ink frame, the world live from the sim,
-// a specimen block about the cat, a garden QR code to the homepage and the pixel signature.
+// a specimen block about the cat beside a garden QR code to the homepage (drawn at 1×, never scaled), and the
+// pixel signature.
 // Draws into a canvas it returns; waits for the fonts so the type is right.
 
 import { drawFocus } from '../render/closeup.js';
@@ -13,27 +14,39 @@ import { makeCanvas } from '../render/bake.js';
 export const SITE = 'https://dontseyit.github.io/cat-in-a-garden/';
 export const POSTCARD_W = 1080, POSTCARD_H = 1350;
 
-const PAPER = '#EFEBE2', INK = '#1C1B19', MUTED = '#6B675F', EMPTY = '#C9C3B6';
-const INSET = 40, P = 40, VIEW = 20;            /* frame inset; px per tile; tiles across the window */
-const WIN_X = (POSTCARD_W - VIEW * P) / 2, WIN_Y = 104;
+const PAPER = '#EFEBE2', INK = '#1C1B19', INK_2 = '#4A4741', MUTED = '#6B675F', EMPTY = '#C9C3B6', RULE = '#ACA8A2';
+const INSET = 40, P = 44, VIEW = 20, VIEW_H = 15;  /* frame inset; px per tile; tiles across and down the window */
+const WIN_X = (POSTCARD_W - VIEW * P) / 2, WIN_Y = 104, WIN_R = WIN_X + VIEW * P, WIN_B = WIN_Y + VIEW_H * P;
+const LOW_Y = WIN_B + 8 + 40;                      /* top of the specimen block and the QR code */
+const BASE_Y = POSTCARD_H - INSET - 32;            /* the bottom line: signature left, QR caption right */
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 const UI = '"Urbanist", system-ui, sans-serif', MONO = '"DM Mono", ui-monospace, Menlo, monospace';
 
 /** Fonts the postcard draws with, loaded (or given up on) before drawing. */
 async function fontsReady() {
   if (!globalThis.document?.fonts) return;
-  await Promise.all([`500 64px ${UI}`, `400 28px ${UI}`, `400 20px ${MONO}`, `500 20px ${MONO}`]
+  await Promise.all([`500 64px ${UI}`, `400 28px ${UI}`, `400 18px ${MONO}`, `500 20px ${MONO}`]
     .map((f) => document.fonts.load(f).catch(() => null)));
   await document.fonts.ready;
 }
 
-/** Spaced capitals, as the mono labels are set (canvas letterSpacing where the browser has it). */
-function mono(ctx, text, x, y, { size = 20, weight = 400, color = MUTED, align = 'left' } = {}) {
+/** Spaced capitals, as the mono labels are set (canvas letterSpacing where the browser has it). Returns the width. */
+function mono(ctx, text, x, y, { size = 18, weight = 400, color = MUTED, align = 'left', draw = true } = {}) {
   ctx.font = `${weight} ${size}px ${MONO}`;
   ctx.fillStyle = color; ctx.textAlign = align; ctx.textBaseline = 'alphabetic';
   if ('letterSpacing' in ctx) ctx.letterSpacing = `${(size * 0.12).toFixed(1)}px`;
-  ctx.fillText(text.toUpperCase(), x, y);
+  const w = ctx.measureText(text.toUpperCase()).width;
+  if (draw) ctx.fillText(text.toUpperCase(), x, y);
   if ('letterSpacing' in ctx) ctx.letterSpacing = '0px';
+  return w;
+}
+
+/** Urbanist at the largest size from `size` down to `min` that fits `maxW` (long cat and world names). */
+function fitText(ctx, text, x, y, maxW, size, min, weight, color) {
+  ctx.font = `${weight} ${size}px ${UI}`;
+  while (size > min && ctx.measureText(text).width > maxW) ctx.font = `${weight} ${--size}px ${UI}`;
+  ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, x, y, maxW);
 }
 
 function frame(ctx) {
@@ -48,19 +61,19 @@ function frame(ctx) {
   ctx.stroke();
 }
 
-/** The world window: the whole world when it fits, else a crop centred on the cat, kept inside the map. */
+/** The world window: the whole world width when it fits, else a crop centred on the cat, kept inside the map. */
 function world(ctx, w, sim) {
   const state = sim?.state || null;
   const [cx, cy] = state?.cat ? [state.cat.x, state.cat.y] : [w.width / 2, w.height / 2];
-  const half = VIEW / 2, clampC = (v, n) => (n <= VIEW ? n / 2 : Math.max(half, Math.min(n - half, v)));
-  const fx = clampC(cx, w.width), fy = clampC(cy, w.height);
-  const box = { x: WIN_X, y: WIN_Y, w: VIEW * P, h: VIEW * P };
-  drawFocus(ctx, box, P, fx, fy, w, state, { light: state?.light ?? null, t: state?.t, background: activePalette(w).hex[w.background] || PAPER });
+  const clampC = (v, n, view) => (n <= view ? n / 2 : Math.max(view / 2, Math.min(n - view / 2, v)));
+  const box = { x: WIN_X, y: WIN_Y, w: VIEW * P, h: VIEW_H * P };
+  drawFocus(ctx, box, P, clampC(cx, w.width, VIEW), clampC(cy, w.height, VIEW_H), w, state,
+    { light: state?.light ?? null, t: state?.t, background: activePalette(w).hex[w.background] || PAPER });
   ctx.strokeStyle = INK; ctx.lineWidth = 1;
   ctx.strokeRect(box.x - 8.5, box.y - 8.5, box.w + 17, box.h + 17);
 }
 
-function hearts(ctx, x, y, level, size = 3) {
+function hearts(ctx, x, y, level, size = 2) {
   const rows = ICONS.heart.rows;
   for (let i = 0; i < 4; i++) {
     ctx.fillStyle = i <= level ? INK : EMPTY;
@@ -69,43 +82,41 @@ function hearts(ctx, x, y, level, size = 3) {
   return 4 * 9 * size;
 }
 
-function specimen(ctx, w, sim, date) {
-  const cat = sim?.cat, x = WIN_X, top = WIN_Y + VIEW * P + 8 + 76;
-  ctx.fillStyle = INK; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-  ctx.font = `500 64px ${UI}`;
-  ctx.fillText(w.meta.catName, x, top);
-  ctx.font = `400 28px ${UI}`; ctx.fillStyle = '#4A4741';
-  ctx.fillText(`lives in ${w.meta.name}`, x, top + 42);
+/** Left of the QR code: the name block at its top, a ruled table of readings down to its bottom. */
+function specimen(ctx, w, sim, date, right, bottom) {
+  const cat = sim?.cat, x = WIN_X, maxW = right - x;
+  fitText(ctx, w.meta.catName, x, LOW_Y + 46, maxW, 64, 32, 500, INK);
+  fitText(ctx, `lives in ${w.meta.name}`, x, LOW_Y + 90, maxW, 28, 18, 400, INK_2);
   const p2 = (n) => String(n).padStart(2, '0');
   const rows = [
     ['Personality', (cat?.words || []).join(', ')],
-    ['Bond', null],
+    ['Bond', cat?.bond?.label || ''],
     ['Mood', cat?.mood?.label || ''],
     ['Date', `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`],
     ['Time', `${p2(date.getHours())}:${p2(date.getMinutes())}`],
   ];
-  const vx = x + 190;
+  const RH = 40, top = bottom - rows.length * RH;
+  const vx = x + Math.ceil(Math.max(...rows.map(([l]) => mono(ctx, l, 0, 0, { draw: false })))) + 24;
+  ctx.fillStyle = RULE;
+  for (let i = 0; i <= rows.length; i++) ctx.fillRect(x, top + i * RH - (i === rows.length ? 1 : 0), maxW, 1);
   rows.forEach(([label, value], i) => {
-    const y = top + 96 + i * 34;
+    const y = top + i * RH + 27;
     mono(ctx, label, x, y);
-    if (label === 'Bond') {
-      const wd = hearts(ctx, vx, y - 18, cat?.bond?.level ?? 0);
-      mono(ctx, cat?.bond?.label || '', vx + wd + 8, y, { color: INK, weight: 500 });
-    } else mono(ctx, value, vx, y, { color: INK, weight: 500 });
+    let at = vx;
+    if (label === 'Bond') at += hearts(ctx, vx, y - 13, cat?.bond?.level ?? 0) + 10;
+    let size = 20;                               /* a long value steps down rather than run into the QR code */
+    while (size > 14 && at + mono(ctx, value, 0, 0, { size, weight: 500, draw: false }) > right) size--;
+    mono(ctx, value, at, y, { size, weight: 500, color: INK });
   });
 }
 
+/** The garden QR code at 1× (one picture px a sprite px, 8 px a module): scanners read it down to a small print. */
 function qr(ctx, w) {
   const look = closestLook(w), { w: size, data } = qrPixels(qrBytes(SITE), look, { cat: worldCat(w) });
-  const img = makeCanvas(size, size);
-  img.getContext('2d').putImageData(new ImageData(data, size, size), 0, 0);
-  const S = Math.round(size / 2);                /* half size: every module 4 px, averaged so brightness holds */
-  const x = WIN_X + VIEW * P - S, y = POSTCARD_H - INSET - 40 - S;   /* right edge on the window's */
-  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(img, x, y, S, S);
-  ctx.imageSmoothingEnabled = false;
-  mono(ctx, 'Scan the garden', x - 20, y + S - 26, { align: 'right', color: INK, weight: 500, size: 18 });
-  mono(ctx, 'to play', x - 20, y + S, { align: 'right', color: INK, weight: 500, size: 18 });
+  const x = WIN_R - size, y = LOW_Y;
+  ctx.putImageData(new ImageData(data, size, size), x, y);
+  mono(ctx, 'Scan the garden to play', WIN_R, BASE_Y, { align: 'right', color: INK, weight: 500 });
+  return { x, bottom: y + size };
 }
 
 /**
@@ -121,9 +132,9 @@ export async function renderPostcard(w, sim, { date = new Date() } = {}) {
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, POSTCARD_W, POSTCARD_H);
   frame(ctx);
   world(ctx, w, sim);
-  specimen(ctx, w, sim, date);
-  qr(ctx, w);
-  drawPixelText(ctx, 'POSTCARDS FROM KEDI', WIN_X, POSTCARD_H - INSET - 40 - 21, 3, INK);
+  const code = qr(ctx, w);
+  specimen(ctx, w, sim, date, code.x - 40, code.bottom);
+  drawPixelText(ctx, 'POSTCARDS FROM KEDI', WIN_X, BASE_Y - 21, 3, INK);
   return c;
 }
 

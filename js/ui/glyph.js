@@ -1,5 +1,5 @@
-// Pixel glyphs for the interface: the 8×8 ink art from content/icons.js (plus a few interface-only marks) as
-// crisp inline SVG, and as CSS cursors made at runtime. One icon style everywhere.
+// Pixel glyphs for the interface: the 12×12 ink glyphs from content/icons.js, plus 8×8 marks (menu, close, heart,
+// gifts), as crisp inline SVG and as CSS cursors made at runtime. One icon style everywhere.
 
 import { GLYPHS, ICONS, GIFT_ICONS, INK, inkGlyph } from '../content/icons.js';
 
@@ -8,10 +8,6 @@ const ink = (rows) => ({ rows, colors: { k: INK } });
 /** Every glyph the interface uses, by name. */
 export const UI_GLYPHS = {
   ...GLYPHS,
-  treat: inkGlyph(ICONS.treat),
-  feather: inkGlyph(ICONS.feather),
-  ball: inkGlyph(ICONS.ball),
-  brush: inkGlyph(ICONS.brush),
   heart: inkGlyph(ICONS.heart),
   menu: ink(['........', 'kkkkkkkk', '........', '........', 'kkkkkkkk', '........', '........', 'kkkkkkkk']),
   close: ink(['........', '.k....k.', '..k..k..', '...kk...', '...kk...', '..k..k..', '.k....k.', '........']),
@@ -23,11 +19,12 @@ export const UI_GLYPHS = {
 
 const NS = 'http://www.w3.org/2000/svg';
 
-/** An inline SVG of a glyph, filled with currentColor, sized by CSS. */
+/** An inline SVG of a glyph, filled with currentColor, sized by CSS ([data-grid] says 8 or 12 cells). */
 export function glyphSvg(name) {
-  const g = UI_GLYPHS[name];
+  const g = UI_GLYPHS[name], n = g ? g.rows.length : 8;
   const svg = document.createElementNS(NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 8 8');
+  svg.setAttribute('viewBox', `0 0 ${n} ${n}`);
+  svg.dataset.grid = n;
   svg.setAttribute('shape-rendering', 'crispEdges');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
@@ -51,20 +48,21 @@ export function paintGlyphs(root = document) {
 
 const cursorCache = new Map();
 /**
- * A CSS cursor value of a glyph: ink pixels with a paper outline so it reads on any ground, 3× scale.
+ * A CSS cursor value of a glyph: ink pixels with a paper outline so it reads on any ground, about 24 px (8×8 at 3×,
+ * 12×12 at 2×).
  * @param {string} name glyph name, or an icon object with rows and colors (drawn in its own colours)
  * @param {number} hx @param {number} hy hot spot in glyph pixels
  */
 export function glyphCursor(name, hx = 4, hy = 4, fallback = 'pointer') {
   const key = `${typeof name === 'string' ? name : name.rows.join('')}|${hx}|${hy}`;
   if (cursorCache.has(key)) return cursorCache.get(key);
-  const g = typeof name === 'string' ? UI_GLYPHS[name] : name, S = 3, pad = 1;
+  const g = typeof name === 'string' ? UI_GLYPHS[name] : name, n = g.rows.length, S = n > 8 ? 2 : 3, pad = 1;
   const c = document.createElement('canvas');
-  c.width = c.height = (8 + pad * 2) * S;
+  c.width = c.height = (n + pad * 2) * S;
   const x = c.getContext('2d');
   const on = (cx, cy) => g.rows[cy]?.[cx] && g.rows[cy][cx] !== '.';
   x.fillStyle = '#F7F5F0';
-  for (let cy = -1; cy <= 8; cy++) for (let cx = -1; cx <= 8; cx++) {
+  for (let cy = -1; cy <= n; cy++) for (let cx = -1; cx <= n; cx++) {
     if (on(cx, cy)) continue;
     let near = false;
     for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (on(cx + dx, cy + dy)) { near = true; break; }
