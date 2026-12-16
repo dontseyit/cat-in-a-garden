@@ -785,7 +785,7 @@ button.avatar:hover { outline: 2px solid var(--line); outline-offset: 2px; }
   <header class="appbar">
     <div class="brand">
       <canvas id="logo" width="8" height="8" aria-hidden="true"></canvas>
-      <h1><canvas id="titleArt" aria-hidden="true"></canvas><span class="sr">Cat in a Garden</span></h1>
+      <h1><canvas id="titleArt" aria-hidden="true"></canvas><span class="sr">Postcards from Kedi</span></h1>
     </div>
     <div class="worldpick">
       <button class="worldbtn" id="worldBtn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="worldPop" title="Switch, add or rename worlds">
@@ -5966,7 +5966,7 @@ function drawPixelText(c, text, color) {
   return c;
 }
 function drawTitle() {
-  const c = drawPixelText($("#titleArt"), "CAT IN A GARDEN", "#ebe7dc"), px = 3;
+  const c = drawPixelText($("#titleArt"), "POSTCARDS FROM KEDI", "#ebe7dc"), px = 3;
   c.style.width = `${c.width * px}px`; c.style.height = `${7 * px}px`;
 }
 
