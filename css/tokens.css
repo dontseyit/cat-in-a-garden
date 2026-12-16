@@ -1,0 +1,24 @@
+/* Design tokens (docs/product.md 7.2): paper, ink, one signal colour, spacing, type and motion. */
+:root{
+  --paper:#EFEBE2;   /* page ground */
+  --paper-2:#F7F5F0; /* sheets, raised surfaces */
+  --paper-3:#E4DFD3; /* wells, inactive tracks */
+  --ink:#1C1B19;     /* text, lines, filled buttons */
+  --ink-2:#4A4741;   /* secondary text */
+  --muted:#6B675F;   /* labels, meta */
+  --line:rgba(28,27,25,.14);   /* hairlines */
+  --line-2:rgba(28,27,25,.32); /* strong hairlines, frames */
+  --signal:#F2C230;  /* the one signal colour: ink on it, never text on paper */
+  --alert:#C8452E;   /* destructive confirmations only */
+  --focus:#1C1B19;
+  --r-sm:4px; --r-md:8px; --r-lg:12px;
+  --s-1:4px; --s-2:8px; --s-3:12px; --s-4:16px; --s-5:24px; --s-6:32px; --s-7:48px; --s-8:64px;
+  --f-ui:"Urbanist", system-ui, sans-serif;
+  --f-mono:"DM Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --t-label:12px;
+  --t-small:14px; --t-body:16px; --t-title:20px; --t-display:28px;
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-enter:cubic-bezier(.22,1,.36,1);
+  --m-in:150ms; --m-out:120ms; --m-press:90ms; --m-panel:200ms; --m-slide:240ms;
+  --top-h:48px; --dock-h:80px; --sheet-w:400px;
+}
+@media (max-width:899px){ :root{ --sheet-w:360px; } }

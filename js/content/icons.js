@@ -1,0 +1,200 @@
+// Pixel icon art as data: 8 rows of 8 characters, "." transparent, every other character a key into `colors`.
+// ICONS and GIFT_ICONS are the game's overlay art (ported); GLYPHS are 1-bit ink glyphs for the interface.
+// Data only: draw with render/bake.js bakeIcon(), or as CSS/SVG in the UI.
+
+export const INK = '#1c1b19';
+const OUTLINE = '#17140a';
+
+/** Overlay art drawn in the world. */
+export const ICONS = {
+  treat: { rows: ['........', '........', '..oo...o', '.oooo.oo', 'oowoooo.', '.oooo.oo', '..oo...o', '........'], colors: { o: '#e27c28', w: OUTLINE } },
+  fright: { rows: ['...kk...', '..kyyk..', '..kyyk..', '..kyyk..', '..kyyk..', '...kk...', '..kyyk..', '...kk...'], colors: { y: '#ffd166', k: OUTLINE } },
+  heart: { rows: ['........', '.pp.pp..', 'ppppppp.', 'ppppppp.', '.ppppp..', '..ppp...', '...p....', '........'], colors: { p: '#ff7eb6' } },
+  bubble: { rows: ['........', '.wwwwww.', 'wwwwwwww', 'wwwwwwww', 'wwwwwwww', '.wwwwww.', '..ww....', '.w......'], colors: { w: '#f8f6ee' } },
+  bowl: { rows: ['........', '........', '..o.o...', '........', '.bbbbbb.', '.bbbbbb.', '..bbbb..', '........'], colors: { b: '#7fa5ff', o: '#f39a5b' } },
+  ball: { rows: ['........', '........', '...rr...', '..rwrr..', '..rrrr..', '...rr...', '........', '........'], colors: { r: '#e2574c', w: '#ffd0c8' } },
+  feather: { rows: ['......pp', '.....ppp', '....pwpp', '...pppp.', '..pppp..', '.npp....', 'n.......', '........'], colors: { p: '#ff8fc0', w: '#ffe1ef', n: '#6b4a2e' } },
+  brush: { rows: ['........', '........', '.nnnnnn.', '.nnnnnn.', '.llllll.', '.l.l.l..', '........', '........'], colors: { n: '#a5764a', l: '#e9e4d8' } },
+  sparkle: { rows: ['........', '...y....', '...y....', '.yywyy..', '...y....', '...y....', '........', '........'], colors: { y: '#ffe58a', w: '#ffffff' } },
+  /* new marks: a flicking tail (irritation warning) and a greeting */
+  tail: { rows: ['........', '.....kk.', '....k..k', '....k...', '.....k..', '......k.', '.....k..', '...kk...'], colors: { k: OUTLINE } },
+  greet: { rows: ['......o.', '...o...o', '.o..o..o', 'o.o.o..o', '.o..o..o', '...o...o', '......o.', '........'], colors: { o: '#e27c28' } },
+};
+
+/** Gifts the cat brings, by kind. */
+export const GIFT_ICONS = {
+  leaf: { rows: ['........', '......gg', '....gggg', '...ggGgg', '..gGgggg', '..ggggg.', '.g.ggg..', 'g.......'], colors: { g: '#7fb550', G: '#4f7f2e' } },
+  feather: { rows: ['........', '......ww', '.....www', '....wwgw', '...wwww.', '..wwww..', '.gww....', 'g.......'], colors: { w: '#f1f1ea', g: '#b9b4a6' } },
+  flower: { rows: ['........', '..p.p...', '.ppypp..', '..ppp...', '...g....', '...gg...', '...g....', '........'], colors: { p: '#ff8fc0', y: '#ffd166', g: '#5f9a3c' } },
+  pebble: { rows: ['........', '........', '........', '..lll...', '.lwlll..', '.lllLL..', '..LLL...', '........'], colors: { l: '#b9c3d0', L: '#7f8ea3', w: '#ffffff' } },
+  stick: { rows: ['........', '.......n', '......n.', '....nn..', '...n.n..', '..n.....', '.n......', '........'], colors: { n: '#9a6a3d' } },
+  shell: { rows: ['........', '...oo...', '..oyyo..', '.oyooyo.', '.oyyyoo.', '..oooo..', '........', '........'], colors: { o: '#d9a066', y: '#f6dcae' } },
+};
+
+/** The icon inside the thought bubble for each wish kind. */
+export const WISH_ICONS = { food: ICONS.bowl, play: GIFT_ICONS.feather, pets: ICONS.heart };
+
+/** 1-bit interface glyphs on a 12×12 grid (ink only, key "k"), one cell a stroke: the dock, the postcard button, the
+ *  builder tools. Shown at whole-number scales (2× in the dock); they are also the world's cursors. */
+const ink = (rows) => ({ rows, colors: { k: INK } });
+export const GLYPHS = {
+  pet: ink([
+    '............',
+    '...kk..kk...',
+    '..kkk..kkk..',
+    '..kkk..kkk..',
+    '.k.kk..kk.k.',
+    'kk........kk',
+    'kk..kkkk..kk',
+    'kk.kkkkkk.kk',
+    '..kkkkkkkk..',
+    '..kkkkkkkk..',
+    '..kkkkkkkk..',
+    '...kkkkkk...']),
+  treat: ink([
+    '............',
+    '............',
+    '...kkkk.....',
+    '..kkkkkk..kk',
+    '.kkkkkkkkkk.',
+    'kk.kkkkkkk..',
+    'kkkkkkkkkk..',
+    '.kkkkkkkkkk.',
+    '..kkkkkk..kk',
+    '...kkkk.....',
+    '............',
+    '............']),
+  feather: ink([
+    '.........kk.',
+    '........kkk.',
+    '.......kkk.k',
+    '......kkk.kk',
+    '.....kkk.kkk',
+    '....kkk.kkk.',
+    '...kkk.kkk..',
+    '...kk.kkk...',
+    '...k.kk.....',
+    '...k........',
+    '..k.........',
+    '.k..........']),
+  ball: ink([
+    '....kkkk....',
+    '..kk....kk..',
+    '.k........k.',
+    '.k........k.',
+    'kkk......kkk',
+    'kkkkkkkkkkkk',
+    'kkkkkkkkkkkk',
+    'k..kkkkkk..k',
+    '.k........k.',
+    '.k........k.',
+    '..kk....kk..',
+    '....kkkk....']),
+  brush: ink([
+    '.........kk.',
+    '........kkkk',
+    '.......kkkk.',
+    '......kkkk..',
+    '..k..kkkk...',
+    '.kkkkkkk....',
+    'kkkkkkk.....',
+    'kkkkkkk.....',
+    '.k.kkkk.....',
+    'k.k.kk......',
+    '.k.k........',
+    'k.k.........']),
+  bowl: ink([
+    '............',
+    '............',
+    '.....kk.....',
+    '...kk..kk...',
+    '..kkkkkkkk..',
+    '............',
+    'kkkkkkkkkkkk',
+    '.kkkkkkkkkk.',
+    '.kkkkkkkkkk.',
+    '..kkkkkkkk..',
+    '...kkkkkk...',
+    '............']),
+  postcard: ink([
+    '............',
+    '............',
+    'kkkkkkkkkkkk',
+    'k..........k',
+    'k......kkk.k',
+    'k.kkkk.kkk.k',
+    'k......kkk.k',
+    'k.kkk......k',
+    'k..........k',
+    'kkkkkkkkkkkk',
+    '............',
+    '............']),
+  paint: ink([
+    '.........kk.',
+    '........kkkk',
+    '.......k.kkk',
+    '......k...k.',
+    '.....k...k..',
+    '....k...k...',
+    '...k...k....',
+    '..k...k.....',
+    '.kk..k......',
+    '.kkkk.......',
+    'kkk.........',
+    '............']),
+  erase: ink([
+    '............',
+    '............',
+    '.....kkkkkkk',
+    '....k..kkkk.',
+    '...k..kkkk..',
+    '..k..kkkk...',
+    '.kkkkkkk....',
+    '............',
+    '............',
+    'kkkkkkkkkkkk',
+    '............',
+    '............']),
+  fill: ink([
+    '............',
+    '....kkkk....',
+    '...k....k...',
+    '.kkkkkkkkkk.',
+    '.kkkkkkkkkkk',
+    '..k......k.k',
+    '..k......k.k',
+    '..k......k..',
+    '..k......k..',
+    '..k......k..',
+    '...kkkkkk...',
+    '............']),
+  grid: ink([
+    '............',
+    '.kkkkkkkkkk.',
+    '.k..k..k..k.',
+    '.k..k..k..k.',
+    '.kkkkkkkkkk.',
+    '.k..k..k..k.',
+    '.k..k..k..k.',
+    '.kkkkkkkkkk.',
+    '.k..k..k..k.',
+    '.k..k..k..k.',
+    '.kkkkkkkkkk.',
+    '............']),
+  spots: ink([
+    'kkk......kkk',
+    'k..........k',
+    'k...k..k...k',
+    '..k......k..',
+    '....kkkk....',
+    '...kkkkkk...',
+    '...kkkkkk...',
+    '....kkkk....',
+    '............',
+    'k..........k',
+    'k..........k',
+    'kkk......kkk']),
+};
+
+/** Any icon as a 1-bit ink glyph (every coloured pixel becomes ink): the heart and the gift kinds in the interface. */
+export const inkGlyph = (icon) => ink(icon.rows.map((r) => r.replace(/[^.]/g, 'k')));
