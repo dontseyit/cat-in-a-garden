@@ -2,9 +2,9 @@
 
 A small browser game about a pixel cat living in a pixel world you own. You pet it, feed it and play with it, and it gets on with its own life in between: naps, stalks butterflies, brings you gifts and asks for you when it is bored. You can swap the cat, grow new worlds or build one tile by tile, then keep the moment as a postcard or a QR code.
 
-Play it at https://dontseyit.github.io/cat-in-a-garden/
+Play it at https://github.com/dontseyit/postcards-from-kedi
 
-Everything stays in your browser. There are no accounts and no server.
+<img width="320" height="400" alt="kedis-garden-postcard(1)" src="https://github.com/user-attachments/assets/d64b0da3-b76a-4f49-9553-a3948de98f6b"/>
 
 ## Run it locally
 
